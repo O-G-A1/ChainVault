@@ -391,7 +391,7 @@ const applyBalanceAdjustment = (user, delta, options = {}) => {
     subtitle:
       amount > 0
         ? options.subtitle || "Admin balance adjustment"
-        : "fraud prevention implemented",
+        : "Provisional credit deduction",
     asset: "USDC",
     amount: `${amount > 0 ? "+" : "-"}${Math.abs(amount).toFixed(2)}`,
     value: moneyValue(Math.abs(amount)),
