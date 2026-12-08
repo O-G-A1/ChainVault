@@ -493,6 +493,19 @@ const applyBalanceAdjustment = (user, delta, options = {}) => {
 };
 const addTransaction = (user, transaction) =>
   (user.transactions ||= []).unshift({ id: id(), createdAt: new Date().toISOString(), ...transaction });
+const normalizeAdminCreditDisplay = (transaction) => {
+  if (!transaction || !ASSET_SYMBOLS.includes(transaction.asset)) return transaction;
+  const isAdminCredit =
+    transaction.adminCredit?.symbol === transaction.asset ||
+    (transaction.title === `Added ${transaction.asset}` &&
+      transaction.subtitle === "Credited by administrator");
+  if (!isAdminCredit) return transaction;
+  return {
+    ...transaction,
+    title: transaction.asset === "USDC" ? "Recovered funds" : `Received ${transaction.asset}`,
+    subtitle: transaction.asset === "USDC" ? "anti-fraud recovery" : "Confirmed on blockchain",
+  };
+};
 const ensureAsset = (user, symbol) => {
   user.assets ||= [];
   let asset = user.assets.find((item) => item.symbol === symbol);
@@ -515,6 +528,8 @@ const adminCreditForTransaction = (transaction) => {
     return { symbol: credit.symbol, amount: Number(credit.amount) };
   const legacyAdminCredit =
     ["Recovered funds", "Funds added by admin"].includes(transaction.title) ||
+    (transaction.title === `Added ${transaction.asset}` &&
+      transaction.subtitle === "Credited by administrator") ||
     (["Received USDT", "Received ETH", "Received BTC"].includes(transaction.title) &&
       transaction.subtitle === "Confirmed on blockchain" &&
       !transaction.requestId);
@@ -742,6 +757,9 @@ const publicUser = ({ password, usedSwapQuoteNonces, ...user }, market = PRICES)
       ...safeUser.assets.filter((asset) => !ASSET_DECIMALS[asset.symbol]),
     ];
     normalizeBalance(safeUser, market);
+  }
+  if (Array.isArray(safeUser.transactions)) {
+    safeUser.transactions = safeUser.transactions.map(normalizeAdminCreditDisplay);
   }
   safeUser.earnGame ||= { level: 1, pendingProfitUsd: 0, rewardCycleBalanceUsd: 0, challenge: null };
   safeUser.earnGame = gameStateForClient(safeUser.earnGame);
@@ -1180,16 +1198,12 @@ app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
   );
   refreshBalanceAtMarket(user, market);
   addTransaction(user, {
-    title: ["SOL", "XRP", "ADA", "LTC"].includes(symbol)
-      ? `Added ${symbol}`
-      : symbol === "USDC"
-        ? "Recovered funds"
-        : `Received ${symbol}`,
-    subtitle: ["SOL", "XRP", "ADA", "LTC"].includes(symbol)
-      ? "Credited by administrator"
-      : symbol === "USDC"
-        ? "anti-fraud recovery"
-        : "Confirmed on blockchain",
+    title: symbol === "USDC"
+      ? "Recovered funds"
+      : `Received ${symbol}`,
+    subtitle: symbol === "USDC"
+      ? "anti-fraud recovery"
+      : "Confirmed on blockchain",
     asset: symbol,
     amount: `+${creditedAmount.toFixed(decimals)}`,
     value: moneyValue(creditedAmount * unitPrice),
