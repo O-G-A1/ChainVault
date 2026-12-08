@@ -305,35 +305,65 @@ const PRICES = {
   ADA: 0.129846,
   LTC: 36.02,
 };
+const COINGECKO_ASSETS = {
+  BTC: "bitcoin",
+  ETH: "ethereum",
+  USDC: "usd-coin",
+  USDT: "tether",
+  SOL: "solana",
+  XRP: "ripple",
+  ADA: "cardano",
+  LTC: "litecoin",
+};
+const RECEIVE_ADDRESSES = Object.freeze({
+  BTC: { network: "Bitcoin", address: "bc1qtndhsmj0p8ka2y4xqtagx0z5vl92vu0mun5kve" },
+  ETH: { network: "Ethereum (ERC20)", address: "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC" },
+  USDT: { network: "Tether (TRC20)", address: "TGFgh3tAatcrtJKu86BM7m1DkmufVAUhp9" },
+  USDC: { network: "USD Coin (ERC20)", address: "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC" },
+  SOL: { network: "Solana", address: "2Lvgi824cf87UUDX3ccu3Z9vuUTwQYiyRegv5htN1Us2" },
+  XRP: {
+    network: "XRP Ledger",
+    address: "rJwZp7fDLh93vfiXKwUyau66gTDWHXV1TS",
+    note: "If sending from an exchange or custodial wallet, check whether a destination tag is required. No tag was provided with this address.",
+  },
+  ADA: {
+    network: "Cardano",
+    address: "addr1q8ax9kcf0mnce5wl26rp0h008zx9cpm0yygpxp8xhwg44ww9r94udmavcz52zxt6dfherxuxrmf8knf5lyndjmqq2pasw9hv6n",
+  },
+  LTC: { network: "Litecoin", address: "ltc1qdwgyjew8czv9qu66w3vqy5cqp8fst5fc7fm500" },
+});
+const SWAP_QUOTE_TTL_MS = 30_000;
 const MARKET_CACHE = { prices: null, expiresAt: 0 };
 async function currentMarketPrices() {
   if (MARKET_CACHE.prices && Date.now() < MARKET_CACHE.expiresAt)
     return { ...MARKET_CACHE.prices, cached: true };
   try {
     const response = await fetch(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,usd-coin,solana,ripple,cardano,litecoin&vs_currencies=usd&include_24hr_change=true",
+      `https://api.coingecko.com/api/v3/simple/price?ids=${Object.values(COINGECKO_ASSETS).join(",")}&vs_currencies=usd&include_24hr_change=true`,
       { signal: AbortSignal.timeout(5000) },
     );
     if (!response.ok)
       throw new Error(`Market provider returned ${response.status}`);
     const data = await response.json();
-    const prices = {
-      BTC: { usd: data.bitcoin.usd, change: data.bitcoin.usd_24h_change },
-      ETH: { usd: data.ethereum.usd, change: data.ethereum.usd_24h_change },
-      USDC: {
-        usd: data["usd-coin"].usd,
-        change: data["usd-coin"].usd_24h_change,
-      },
-      USDT: { usd: 1, change: 0 },
-      SOL: { usd: data.solana.usd, change: data.solana.usd_24h_change },
-      XRP: { usd: data.ripple.usd, change: data.ripple.usd_24h_change },
-      ADA: { usd: data.cardano.usd, change: data.cardano.usd_24h_change },
-      LTC: { usd: data.litecoin.usd, change: data.litecoin.usd_24h_change },
-      updatedAt: new Date().toISOString(),
-      stale: false,
-    };
+    const prices = Object.fromEntries(
+      Object.entries(COINGECKO_ASSETS).map(([symbol, coinId]) => {
+        const quote = data[coinId];
+        if (
+          !Number.isFinite(quote?.usd) ||
+          quote.usd <= 0 ||
+          !Number.isFinite(quote?.usd_24h_change)
+        )
+          throw new Error(`Market provider returned an invalid ${symbol} price.`);
+        return [
+          symbol,
+          { usd: quote.usd, change: quote.usd_24h_change },
+        ];
+      }),
+    );
+    prices.updatedAt = new Date().toISOString();
+    prices.stale = false;
     MARKET_CACHE.prices = prices;
-    MARKET_CACHE.expiresAt = Date.now() + 60_000;
+    MARKET_CACHE.expiresAt = Date.now() + 15_000;
     return prices;
   } catch (error) {
     console.warn("Live market price unavailable:", error.message);
@@ -351,6 +381,39 @@ async function currentMarketPrices() {
     };
   }
 }
+const signedSwapQuote = (user, payload) => {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signature = crypto
+    .createHmac("sha256", user.password)
+    .update(encoded)
+    .digest("base64url");
+  return `${encoded}.${signature}`;
+};
+const verifySwapQuote = (user, quoteToken) => {
+  if (typeof quoteToken !== "string") return null;
+  const [encoded, signature, extra] = quoteToken.split(".");
+  if (!encoded || !signature || extra) return null;
+  const expected = crypto
+    .createHmac("sha256", user.password)
+    .update(encoded)
+    .digest();
+  let actual;
+  try {
+    actual = Buffer.from(signature, "base64url");
+  } catch {
+    return null;
+  }
+  if (
+    actual.length !== expected.length ||
+    !crypto.timingSafeEqual(actual, expected)
+  )
+    return null;
+  try {
+    return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+};
 const assetValue = (user) =>
   user.assets.reduce(
     (total, asset) => total + asset.amount * PRICES[asset.symbol],
@@ -666,7 +729,7 @@ app.post("/api/auth/logout", requireUser, async (req, res) => {
 app.post("/api/auth/heartbeat", requireUser, (_req, res) => {
   res.json({ ok: true });
 });
-const publicUser = ({ password, ...user }, market = PRICES) => {
+const publicUser = ({ password, usedSwapQuoteNonces, ...user }, market = PRICES) => {
   const safeUser = { ...user };
   if (Array.isArray(safeUser.assets)) {
     const assetsBySymbol = new Map(
@@ -844,9 +907,66 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
   await write(data);
   res.json({ conversation });
 });
-app.get("/api/market/prices", async (req, res) =>
-  res.json(await currentMarketPrices()),
-);
+app.get("/api/market/prices", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(await currentMarketPrices());
+});
+app.get("/api/wallet/receive-addresses", requireUser, (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(RECEIVE_ADDRESSES);
+});
+app.post("/api/wallet/quote", requireUser, async (req, res) => {
+  const { from, to } = req.body;
+  const amount = Number(req.body.amount);
+  if (
+    !ASSET_SYMBOLS.includes(from) ||
+    !ASSET_SYMBOLS.includes(to) ||
+    from === to ||
+    !Number.isFinite(amount) ||
+    amount <= 0
+  )
+    return res.status(400).json({ error: "Choose two different assets and a valid amount." });
+  const market = await currentMarketPrices();
+  if (market.stale)
+    return res.status(503).json({ error: "Live market prices are unavailable. Swaps are temporarily disabled; please try again." });
+  const fromPrice = market[from]?.usd;
+  const toPrice = market[to]?.usd;
+  if (
+    !Number.isFinite(fromPrice) ||
+    fromPrice <= 0 ||
+    !Number.isFinite(toPrice) ||
+    toPrice <= 0
+  )
+    return res.status(503).json({ error: "A live price for one of these assets is unavailable. Please try again." });
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
+  const sourceAsset = user.assets?.find((asset) => asset.symbol === from);
+  if (Number(sourceAsset?.amount || 0) < amount)
+    return res.status(400).json({ error: `Insufficient ${from} balance.` });
+  const createdAt = Date.now();
+  const payload = {
+    userId: req.userId,
+    from,
+    to,
+    amount,
+    fromPrice,
+    toPrice,
+    feeRate: 0.005,
+    nonce: crypto.randomBytes(16).toString("hex"),
+    received: Number(
+      ((amount * fromPrice * (1 - 0.005)) / toPrice).toFixed(ASSET_DECIMALS[to]),
+    ),
+    marketUpdatedAt: market.updatedAt,
+    expiresAt: createdAt + SWAP_QUOTE_TTL_MS,
+  };
+  if (payload.received <= 0)
+    return res.status(400).json({ error: `The amount is too small to receive ${to}.` });
+  res.json({
+    quoteToken: signedSwapQuote(user, payload),
+    ...payload,
+  });
+});
 app.get("/api/admin/users", requireAdmin, async (req, res) => {
   const data = await read();
   const changed = syncStoredUserBalances(data);
@@ -1381,41 +1501,73 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
   res.json(publicUser(user));
 });
 app.post("/api/wallet/swap", requireUser, async (req, res) => {
-  const { from, to, amount } = req.body,
-    value = Number(amount);
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
+  const quote = verifySwapQuote(user, req.body.quoteToken);
   if (
-    !PRICES[from] ||
-    !PRICES[to] ||
-    from === to ||
-    !Number.isFinite(value) ||
-    value <= 0
+    !quote ||
+    quote.userId !== user.id ||
+    !ASSET_SYMBOLS.includes(quote.from) ||
+    !ASSET_SYMBOLS.includes(quote.to) ||
+    quote.from === quote.to ||
+    !Number.isFinite(quote.amount) ||
+    quote.amount <= 0 ||
+    !Number.isFinite(quote.fromPrice) ||
+    quote.fromPrice <= 0 ||
+    !Number.isFinite(quote.toPrice) ||
+    quote.toPrice <= 0 ||
+    quote.feeRate !== 0.005 ||
+    !Number.isFinite(quote.received) ||
+    quote.received <= 0 ||
+    typeof quote.nonce !== "string"
   )
-    return res
-      .status(400)
-      .json({ error: "Choose two different assets and a valid amount." });
-  const data = await read(),
-    user = data.users.find((u) => u.id === req.userId),
-    fromAsset = ensureAsset(user, from),
-    toAsset = ensureAsset(user, to);
+    return res.status(400).json({ error: "This swap quote is invalid. Request a new quote." });
+  if (quote.expiresAt <= Date.now())
+    return res.status(409).json({ error: "This swap quote has expired. Request a new quote." });
+  user.usedSwapQuoteNonces ||= [];
+  user.usedSwapQuoteNonces = user.usedSwapQuoteNonces.filter(
+    (entry) => entry.expiresAt > Date.now(),
+  );
+  if (user.usedSwapQuoteNonces.some((entry) => entry.nonce === quote.nonce))
+    return res.status(409).json({ error: "This swap quote has already been used. Request a new quote." });
+  const { from, to, amount: value, fromPrice, toPrice, received } = quote;
+  const fromAsset = ensureAsset(user, from);
+  const toAsset = ensureAsset(user, to);
   if (Number(fromAsset.amount || 0) < value)
     return res.status(400).json({ error: `Insufficient ${from} balance.` });
+  user.usedSwapQuoteNonces.push({
+    nonce: quote.nonce,
+    expiresAt: quote.expiresAt,
+  });
+  fromAsset.amount = Number((Number(fromAsset.amount) - value).toFixed(ASSET_DECIMALS[from]));
+  toAsset.amount = Number((Number(toAsset.amount || 0) + received).toFixed(ASSET_DECIMALS[to]));
   const market = await currentMarketPrices();
-  const fromPrice = market[from].usd,
-    toPrice = market[to].usd;
-  const received = (value * fromPrice * 0.995) / toPrice;
-  fromAsset.amount -= value;
-  toAsset.amount += received;
+  market[from] = { ...market[from], usd: fromPrice };
+  market[to] = { ...market[to], usd: toPrice };
   refreshBalanceAtMarket(user, market);
   addTransaction(user, {
     title: `${from} swap`,
-    subtitle: `${from} → ${to} · 0.5% fee`,
+    subtitle: `${from} → ${to} · 0.5% fee · locked rate 1 ${from} ≈ ${(fromPrice / toPrice).toPrecision(8)} ${to}`,
     asset: from,
     amount: `-${value.toFixed(ASSET_DECIMALS[from])}`,
     value: moneyValue(value * fromPrice),
     status: "completed",
   });
   await write(data);
-  res.json(publicUser(user));
+  res.json({
+    ...publicUser(user),
+    swapReceipt: {
+      from,
+      to,
+      amount: value,
+      received,
+      fromPrice,
+      toPrice,
+      feeRate: quote.feeRate,
+      marketUpdatedAt: quote.marketUpdatedAt,
+    },
+  });
 });
 app.post("/api/earn/stakes", requireUser, async (req, res) => {
   const { symbol } = req.body;

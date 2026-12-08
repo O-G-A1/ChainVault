@@ -199,6 +199,7 @@ let livePrices = {
   ADA: { usd: 0.129846, change: 0 },
   LTC: { usd: 36.02, change: 0 },
 };
+let marketPricesReady = false;
 let priceTimer = null;
 let sendMethod = "wallet";
 const meta = {
@@ -211,19 +212,10 @@ const meta = {
   ADA: ["₳", "Cardano", "ada"],
   LTC: ["Ł", "Litecoin", "ltc"],
 };
-const receiveAddresses = {
-  BTC: ["Bitcoin", "bc1qtndhsmj0p8ka2y4xqtagx0z5vl92vu0mun5kve"],
-  ETH: ["Ethereum (ERC20)", "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC"],
-  USDT: ["Tether (TRC20)", "TGFgh3tAatcrtJKu86BM7m1DkmufVAUhp9"],
-  USDC: ["USD Coin (ERC20)", "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC"],
-  SOL: ["Solana", "2Lvgi824cf87UUDX3ccu3Z9vuUTwQYiyRegv5htN1Us2"],
-  XRP: [
-    "XRP Ledger",
-    "rJwZp7fDLh93vfiXKwUyau66gTDWHXV1TS",
-    "If sending from an exchange or custodial wallet, check whether a destination tag is required. No tag was provided with this address.",
-  ],
-  LTC: ["Litecoin", "ltc1qdwgyjew8czv9qu66w3vqy5cqp8fst5fc7fm500"],
-};
+let receiveAddresses = null;
+let receiveAddressesError = null;
+let receiveAddressesPromise = null;
+let activeSwapQuote = null;
 const options = Object.keys(meta)
   .map((s) => `<option value="${s}">${s} — ${meta[s][1]}</option>`)
   .join("");
@@ -3592,6 +3584,11 @@ function portfolioValue(assets = [], prices = livePrices, stakes = []) {
     ),
   );
 }
+function hasLiveMarketPrices(prices = livePrices) {
+  return marketPricesReady && !prices.stale && Object.keys(meta).every((symbol) =>
+    Number.isFinite(prices[symbol]?.usd),
+  );
+}
 function formatQuantity(value) {
   const quantity = Number(String(value ?? "0").replace(/,/g, ""));
   return Number.isFinite(quantity)
@@ -3624,15 +3621,30 @@ function assetRows() {
   return orderedAssets
     .map((asset) => {
       const [icon, name, cls] = meta[asset.symbol] || ["•", asset.symbol, ""];
-      const market = livePrices[asset.symbol] || { usd: 0, change: 0 };
-      return `<div class="asset"><div class="asset-left"><span class="token ${cls}">${icon}</span><div><b>${name}</b><div class="small live-price" data-symbol="${asset.symbol}">Current value: ${money(market.usd)} · ${market.change.toFixed(2)}% (24h)</div><div class="asset-balance"><span>Your holdings</span><strong>${formatQuantity(asset.amount)} <small>${asset.symbol}</small></strong></div></div></div><b class="holding-value" data-symbol="${asset.symbol}" data-amount="${asset.amount}">${money(asset.amount * market.usd)}</b></div>`;
+      const market = marketPricesReady ? livePrices[asset.symbol] : null;
+      const priceText = Number.isFinite(market?.usd)
+        ? `Current value: ${money(market.usd)} · ${market.change.toFixed(2)}% (24h)`
+        : "Current price unavailable";
+      const holdingValue = Number.isFinite(market?.usd)
+        ? money(asset.amount * market.usd)
+        : "—";
+      return `<div class="asset"><div class="asset-left"><span class="token ${cls}">${icon}</span><div><b>${name}</b><div class="small live-price" data-symbol="${asset.symbol}">${priceText}</div><div class="asset-balance"><span>Your holdings</span><strong>${formatQuantity(asset.amount)} <small>${asset.symbol}</small></strong></div></div></div><b class="holding-value" data-symbol="${asset.symbol}" data-amount="${asset.amount}">${holdingValue}</b></div>`;
     })
     .join("");
 }
 async function refreshLivePrices() {
   try {
     const data = await api("/api/market/prices");
+    const stamp = document.getElementById("marketUpdated");
+    if (data.stale) {
+      if (stamp)
+        stamp.textContent = Object.keys(livePrices).length
+          ? "Market data unavailable · showing last live prices"
+          : "Market data temporarily unavailable";
+      return;
+    }
     livePrices = data;
+    marketPricesReady = true;
     document.querySelectorAll(".live-price").forEach((element) => {
       const market = livePrices[element.dataset.symbol];
       element.textContent = `Current value: ${money(market.usd)} · ${market.change.toFixed(2)}% (24h)`;
@@ -3662,13 +3674,15 @@ async function refreshLivePrices() {
     const earnGate = document.querySelector("[data-earn-gate]");
     if (earnGate && (earnGate.dataset.earnGate === "true") !== total >= 2000)
       earn();
+    if (stamp)
+      stamp.textContent = `Live market prices · updated ${new Date(data.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  } catch (error) {
     const stamp = document.getElementById("marketUpdated");
     if (stamp)
-      stamp.textContent = data.stale
-        ? "Market data temporarily unavailable"
-        : `Live market prices · updated ${new Date(data.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-  } catch {
-    /* Keep the last known values visible if market data is unavailable. */
+      stamp.textContent = Object.keys(livePrices).length
+        ? "Market data unavailable · showing last live prices"
+        : "Market data temporarily unavailable";
+    console.warn("Unable to refresh live market prices:", error.message);
   }
 }
 function startPriceRefresh() {
@@ -3772,7 +3786,7 @@ function timeGreeting() {
 }
 function dashboard() {
   shell(
-    `<header class="topbar"><div><h1>${timeGreeting()}, ${me.name.split(" ")[0]}.</h1><p>Here’s how your Vault is doing today.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div><div>${escapeHtml(me.name)}<div class="small">@${escapeHtml(me.username || "")}</div></div></div></header><div class="grid"><div><div class="card balance-card"><div class="balance-label">Total Vault value</div><div class="balance" id="livePortfolioValue">${money(portfolioValue(me.assets, livePrices, me.stakes))}</div><span class="gain">↗ ${me.change}% this month</span><div class="actions"><button class="action" onclick="walletModal('receive')">↓ Receive</button><button class="action secondary" onclick="walletModal('send')">↑ Send</button><button class="action secondary" onclick="walletModal('swap')">⇄ Swap</button></div></div><div class="card" style="margin-top:18px"><h3>Your assets</h3><div class="small" id="marketUpdated">Loading live market prices…</div>${assetRows()}</div></div><div class="card"><h3>Recent activity</h3>${transactionRows()}<div class="switch" style="text-align:left"><span class="link" onclick="activity()">View all activity →</span></div></div></div>`,
+    `<header class="topbar"><div><h1>${timeGreeting()}, ${me.name.split(" ")[0]}.</h1><p>Here’s how your Vault is doing today.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div><div>${escapeHtml(me.name)}<div class="small">@${escapeHtml(me.username || "")}</div></div></div></header><div class="grid"><div><div class="card balance-card"><div class="balance-label">Total Vault value</div><div class="balance" id="livePortfolioValue">${hasLiveMarketPrices() ? money(portfolioValue(me.assets, livePrices, me.stakes)) : "Loading…"}</div><span class="gain">↗ ${me.change}% this month</span><div class="actions"><button class="action" onclick="walletModal('receive')">↓ Receive</button><button class="action secondary" onclick="walletModal('send')">↑ Send</button><button class="action secondary" onclick="walletModal('swap')">⇄ Swap</button></div></div><div class="card" style="margin-top:18px"><h3>Your assets</h3><div class="small" id="marketUpdated">Loading live market prices…</div>${assetRows()}</div></div><div class="card"><h3>Recent activity</h3>${transactionRows()}<div class="switch" style="text-align:left"><span class="link" onclick="activity()">View all activity →</span></div></div></div>`,
   );
   startPriceRefresh();
   startTimeRefresh();
@@ -4249,7 +4263,10 @@ function walletModal(type) {
   );
   const walletModalElement = document.getElementById("modal");
   if (walletModalElement && lastClickedButton) modalTriggers.set(walletModalElement, lastClickedButton);
-  if (type === "receive") updateReceiveAddress("BTC");
+  if (type === "receive") {
+    updateReceiveAddress("BTC");
+    if (!receiveAddresses) loadReceiveAddresses();
+  }
   if (type === "swap") updateSwapQuote();
   if (type === "send") {
     sendMethod = "wallet";
@@ -4267,11 +4284,12 @@ function swapBalance(symbol) {
   );
 }
 function updateSwapQuote() {
+  activeSwapQuote = null;
   const from = document.getElementById("from")?.value || "BTC";
   const to = document.getElementById("to")?.value || "USDC";
   const amount = Number(document.getElementById("amount")?.value || 0);
-  const fromPrice = livePrices[from]?.usd || 0;
-  const toPrice = livePrices[to]?.usd || 0;
+  const fromPrice = marketPricesReady ? livePrices[from]?.usd || 0 : 0;
+  const toPrice = marketPricesReady ? livePrices[to]?.usd || 0 : 0;
   const estimated =
     amount > 0 && fromPrice && toPrice && from !== to
       ? (amount * fromPrice * 0.995) / toPrice
@@ -4293,11 +4311,16 @@ function updateSwapQuote() {
     `0.5% fee · ${money(feeUsd)} estimated`;
   document.getElementById("swapRateLine").textContent =
     fromPrice && toPrice
-      ? `1 ${from} ≈ ${formatAssetAmount(fromPrice / toPrice)} ${to} · indicative market rate`
-      : "Rates use current market prices.";
+      ? `1 ${from} ≈ ${formatAssetAmount(fromPrice / toPrice)} ${to} · indicative only`
+      : marketPricesReady
+        ? "Live market rates are unavailable."
+        : "Loading live market prices…";
+  document.getElementById("walletModalNote").textContent =
+    "Indicative estimate only. Select Swap to fetch a live quote, then confirm the locked rate.";
   const button = document.getElementById("walletSubmitButton");
   const valid = amount > 0 && from !== to && amount <= swapBalance(from);
   button.disabled = !valid;
+  button.textContent = "Swap";
   button.title =
     amount > swapBalance(from) ? `Insufficient ${from} balance` : "";
 }
@@ -4352,10 +4375,20 @@ function setSendMethod(method) {
 function updateReceiveAddress(symbol) {
   const panel = document.getElementById("receiveAddressPanel");
   const row = document.getElementById("receiveAddressRow");
-  const address = receiveAddresses[symbol];
   if (!panel || !row) return;
   panel.hidden = false;
   const note = document.getElementById("walletModalNote");
+  if (receiveAddressesError) {
+    row.innerHTML = `<p class="error">Unable to load the verified deposit address. Do not send funds until the address can be verified.</p>`;
+    if (note) note.textContent = "The deposit address could not be verified.";
+    return;
+  }
+  if (!receiveAddresses) {
+    row.innerHTML = `<p class="small" role="status">Loading verified deposit address…</p>`;
+    if (note) note.textContent = "Loading the verified deposit destination.";
+    return;
+  }
+  const address = receiveAddresses[symbol];
   if (!address) {
     row.innerHTML = `<div><strong>${symbol}</strong><span>Admin-reviewed deposit request</span><p class="small">No wallet address is configured for ${meta[symbol][1]}. Submit a request below; an administrator can review and credit it to your Vault.</p></div>`;
     if (note)
@@ -4363,10 +4396,28 @@ function updateReceiveAddress(symbol) {
         "This request is reviewed by an administrator before the asset is credited. No direct wallet address is configured.";
     return;
   }
-  row.innerHTML = `<div><strong>${symbol}</strong><span>${address[0]}</span><code>${address[1]}</code>${address[2] ? `<span class="small">${address[2]}</span>` : ""}</div><button class="copy-address" onclick="copyWalletAddress(this, '${address[1]}')" aria-label="Copy ${symbol} wallet address">Copy</button>`;
+  const { network, address: walletAddress, note: addressNote } = address;
+  row.innerHTML = `<div><strong>${symbol}</strong><span>${escapeHtml(network)}</span><code>${escapeHtml(walletAddress)}</code>${addressNote ? `<span class="small">${escapeHtml(addressNote)}</span>` : ""}</div><button class="copy-address" data-address="${escapeHtml(walletAddress)}" onclick="copyWalletAddress(this, this.dataset.address)" aria-label="Copy ${symbol} wallet address">Copy</button>`;
   if (note)
     note.textContent =
       "Your request will appear in activity and is credited after it has been reviewed and confirmed.";
+}
+async function loadReceiveAddresses() {
+  if (receiveAddressesPromise) return receiveAddressesPromise;
+  receiveAddressesPromise = (async () => {
+    try {
+      receiveAddresses = await api("/api/wallet/receive-addresses");
+      receiveAddressesError = null;
+    } catch (error) {
+      receiveAddressesError = error.message;
+    } finally {
+      receiveAddressesPromise = null;
+      const selectedSymbol = document.getElementById("symbol")?.value;
+      if (document.getElementById("receiveAddressPanel") && selectedSymbol)
+        updateReceiveAddress(selectedSymbol);
+    }
+  })();
+  return receiveAddressesPromise;
 }
 async function copyWalletAddress(button, walletAddress) {
   try {
@@ -4414,8 +4465,6 @@ async function submitWallet(type) {
       body.to = document.getElementById("to").value;
       if (confirmButton) {
         confirmButton.disabled = true;
-        confirmButton.innerHTML =
-          '<span class="button-spinner"></span> Swapping…';
       }
     } else
       body.symbol =
@@ -4433,10 +4482,50 @@ async function submitWallet(type) {
       body.destinationType = "wallet";
       body.address = address.value.trim();
     }
+    if (type === "swap" && (!activeSwapQuote || activeSwapQuote.expiresAt <= Date.now())) {
+      activeSwapQuote = null;
+      const swapControls = document.querySelectorAll(
+        "#modal #from, #modal #to, #modal #amount, #modal .swap-flip, #modal .swap-panel-top button",
+      );
+      swapControls.forEach((control) => (control.disabled = true));
+      if (confirmButton)
+        confirmButton.innerHTML =
+          '<span class="button-spinner"></span> Fetching live quote…';
+      const quote = await api("/api/wallet/quote", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      swapControls.forEach((control) => (control.disabled = false));
+      activeSwapQuote = quote;
+      document.getElementById("swapEstimate").textContent =
+        formatAssetAmount(quote.received);
+      document.getElementById("swapFeeLine").textContent =
+        `0.5% fee · ${money(quote.amount * quote.fromPrice * quote.feeRate)}`;
+      document.getElementById("swapRateLine").textContent =
+        `Locked rate · 1 ${quote.from} ≈ ${formatAssetAmount(quote.fromPrice / quote.toPrice)} ${quote.to}`;
+      document.getElementById("walletModalNote").textContent =
+        `Live quote: receive ${formatAssetAmount(quote.received)} ${quote.to}. Rate captured ${new Date(quote.marketUpdatedAt).toLocaleTimeString()} and valid until ${new Date(quote.expiresAt).toLocaleTimeString()}.`;
+      if (confirmButton) {
+        confirmButton.disabled = false;
+        confirmButton.textContent = "Confirm swap";
+      }
+      return;
+    }
+    if (type === "swap") {
+      if (confirmButton)
+        confirmButton.innerHTML =
+          '<span class="button-spinner"></span> Swapping…';
+      body.quoteToken = activeSwapQuote.quoteToken;
+      delete body.from;
+      delete body.to;
+      delete body.amount;
+    }
     me = await api(`/api/wallet/${type}`, {
       method: "POST",
       body: JSON.stringify(body),
     });
+    const swapReceipt = type === "swap" ? me.swapReceipt : null;
+    activeSwapQuote = null;
     if (type === "swap" && confirmButton) {
       confirmButton.textContent = "✓ Swapped";
     }
@@ -4450,10 +4539,20 @@ async function submitWallet(type) {
     clearClickLoading(modalTriggers.get(modalElement));
     modal.remove();
     dashboard();
+    if (swapReceipt)
+      showNotice(
+        `Swapped ${formatAssetAmount(swapReceipt.amount)} ${swapReceipt.from} for ${formatAssetAmount(swapReceipt.received)} ${swapReceipt.to}. The executed rate was based on live market prices.`,
+        "Swap complete",
+      );
   } catch (error) {
     if (type === "swap" && confirmButton) {
-      confirmButton.disabled = false;
-      confirmButton.textContent = "Swap";
+      activeSwapQuote = null;
+      document
+        .querySelectorAll(
+          "#modal #from, #modal #to, #modal #amount, #modal .swap-flip, #modal .swap-panel-top button",
+        )
+        .forEach((control) => (control.disabled = false));
+      updateSwapQuote();
     }
     modalError.innerHTML = `<div class="error">${error.message}</div>`;
   }
