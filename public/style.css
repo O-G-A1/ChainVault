@@ -912,6 +912,20 @@ nav {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.admin-fund-adjustment {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid #394055;
+  border-radius: 12px;
+  background: #101622;
+}
+.admin-fund-adjustment h3 {
+  margin: 0 0 14px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid #30384a;
+  font: 600 16px "Space Grotesk";
+}
+.admin-fund-adjustment .field:first-of-type { margin-top: 0; }
 .modal-head {
   display: flex;
   justify-content: space-between;

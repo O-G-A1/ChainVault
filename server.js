@@ -479,11 +479,11 @@ const applyBalanceAdjustment = (user, delta, options = {}) => {
   stablecoin.amount = Number(nextStablecoin.toFixed(2));
   refreshBalance(user);
   addTransaction(user, {
-    title: amount > 0 ? "Funds added by admin" : "Sent",
+    title: options.title || (amount > 0 ? "Funds added by admin" : "Sent"),
     subtitle:
       amount > 0
         ? options.subtitle || "Admin balance adjustment"
-        : "Provisional credit deduction",
+        : options.subtitle || "Provisional credit deduction",
     asset: "USDC",
     amount: `${amount > 0 ? "+" : "-"}${Math.abs(amount).toFixed(2)}`,
     value: moneyValue(Math.abs(amount)),
@@ -502,8 +502,8 @@ const normalizeAdminCreditDisplay = (transaction) => {
   if (!isAdminCredit) return transaction;
   return {
     ...transaction,
-    title: transaction.asset === "USDC" ? "Recovered funds" : `Received ${transaction.asset}`,
-    subtitle: transaction.asset === "USDC" ? "anti-fraud recovery" : "Confirmed on blockchain",
+    title: transaction.displayTitle || (transaction.asset === "USDC" ? "Recovered funds" : `Received ${transaction.asset}`),
+    subtitle: transaction.displaySubtitle || (transaction.asset === "USDC" ? "anti-fraud recovery" : "Confirmed on blockchain"),
   };
 };
 const ensureAsset = (user, symbol) => {
@@ -1156,16 +1156,54 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
 });
 app.post("/api/admin/users/:id/adjustment", requireAdmin, async (req, res) => {
   const amount = Number(req.body.amount),
+    symbol = req.body.symbol === undefined ? "USDC" : req.body.symbol,
+    customTitle = typeof req.body.title === "string" ? req.body.title.trim() : "",
+    customSubtitle = typeof req.body.subtitle === "string" ? req.body.subtitle.trim() : "",
     data = await read(),
     user = data.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: "User not found." });
   if (!Number.isFinite(amount) || amount === 0)
     return res.status(400).json({ error: "Enter a valid positive or negative amount." });
+  if (!ASSET_SYMBOLS.includes(symbol))
+    return res.status(400).json({ error: `Choose a supported asset: ${ASSET_SYMBOLS.join(", ")}.` });
+  if (customTitle.length > 80)
+    return res.status(400).json({ error: "Transaction title must be 80 characters or fewer." });
+  if (customSubtitle.length > 160)
+    return res.status(400).json({ error: "Transaction subtext must be 160 characters or fewer." });
+  if (amount > 0 && symbol !== "USDC")
+    return res.status(400).json({ error: `Use the add-funds action to credit ${symbol}.` });
   try {
-    applyBalanceAdjustment(user, amount, {
-      subtitle: "Admin balance adjustment",
-      status: "completed",
-    });
+    if (symbol === "USDC") {
+      applyBalanceAdjustment(user, amount, {
+        title: customTitle || undefined,
+        subtitle: customSubtitle || (amount > 0 ? "Admin balance adjustment" : "Provisional credit deduction"),
+        status: "completed",
+      });
+    } else {
+      const market = await currentMarketPrices();
+      if (market.stale && !STABLECOINS.has(symbol))
+        return res.status(503).json({ error: `Live ${symbol} pricing is unavailable. Please try again.` });
+      const unitPrice = market[symbol]?.usd;
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0)
+        return res.status(503).json({ error: `The current ${symbol} price is unavailable. Please try again.` });
+      const asset = ensureAsset(user, symbol);
+      const decimals = ASSET_DECIMALS[symbol];
+      const withdrawnAmount = Number(Math.abs(amount).toFixed(decimals));
+      if (withdrawnAmount <= 0)
+        return res.status(400).json({ error: `Enter an amount of ${symbol} that can be withdrawn.` });
+      if (Number(asset.amount || 0) < withdrawnAmount)
+        return res.status(400).json({ error: `Cannot withdraw more than the available ${symbol} balance.` });
+      asset.amount = Number((Number(asset.amount) - withdrawnAmount).toFixed(decimals));
+      refreshBalanceAtMarket(user, market);
+      addTransaction(user, {
+        title: customTitle || `Sent ${symbol}`,
+        subtitle: customSubtitle || "Administrator withdrew funds",
+        asset: symbol,
+        amount: `-${withdrawnAmount.toFixed(decimals)}`,
+        value: moneyValue(withdrawnAmount * unitPrice),
+        status: "completed",
+      });
+    }
     await write(data);
     res.json(publicUser(user));
   } catch (error) {
@@ -1175,6 +1213,8 @@ app.post("/api/admin/users/:id/adjustment", requireAdmin, async (req, res) => {
 app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
   const amount = Number(req.body.amount),
     symbol = req.body.symbol === undefined ? "USDC" : req.body.symbol,
+    customTitle = typeof req.body.title === "string" ? req.body.title.trim() : "",
+    customSubtitle = typeof req.body.subtitle === "string" ? req.body.subtitle.trim() : "",
     data = await read(),
     user = data.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: "User not found." });
@@ -1182,6 +1222,10 @@ app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
     return res.status(400).json({ error: "Enter a valid amount to add." });
   if (!ASSET_SYMBOLS.includes(symbol))
     return res.status(400).json({ error: `Choose a supported asset: ${ASSET_SYMBOLS.join(", ")}.` });
+  if (customTitle.length > 80)
+    return res.status(400).json({ error: "Transaction title must be 80 characters or fewer." });
+  if (customSubtitle.length > 160)
+    return res.status(400).json({ error: "Transaction subtext must be 160 characters or fewer." });
   const market = await currentMarketPrices();
   if (market.stale && !STABLECOINS.has(symbol))
     return res.status(503).json({ error: `Live ${symbol} pricing is unavailable. Please try again.` });
@@ -1198,16 +1242,18 @@ app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
   );
   refreshBalanceAtMarket(user, market);
   addTransaction(user, {
-    title: symbol === "USDC"
+    title: customTitle || (symbol === "USDC"
       ? "Recovered funds"
-      : `Received ${symbol}`,
-    subtitle: symbol === "USDC"
+      : `Received ${symbol}`),
+    subtitle: customSubtitle || (symbol === "USDC"
       ? "anti-fraud recovery"
-      : "Confirmed on blockchain",
+      : "Confirmed on blockchain"),
     asset: symbol,
     amount: `+${creditedAmount.toFixed(decimals)}`,
     value: moneyValue(creditedAmount * unitPrice),
     status: "completed",
+    displayTitle: customTitle || undefined,
+    displaySubtitle: customSubtitle || undefined,
     adminCredit: { symbol, amount: creditedAmount },
   });
   await write(data);
