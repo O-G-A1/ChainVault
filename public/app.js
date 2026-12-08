@@ -4243,15 +4243,9 @@ function walletModal(type) {
       ? `<div class="send-methods" role="group" aria-label="Send destination"><button class="send-method active" id="walletMethodButton" onclick="setSendMethod('wallet')">Crypto address</button><button class="send-method" id="bankMethodButton" onclick="setSendMethod('bank')">Bank account</button></div><div class="send-fields" id="walletSendFields"><label class="field" for="address">RECIPIENT WALLET ADDRESS</label><input class="input" id="address" placeholder="0x..." autocomplete="off"></div><div class="send-fields" id="bankSendFields" hidden><div class="bank-transfer-note">Bank transfers are available for USDC only and require review before processing.</div><label class="field" for="bankCountry">COUNTRY</label><input class="input bank-input" id="bankCountry" autocomplete="country-name" placeholder="Country"><label class="field" for="accountName">ACCOUNT HOLDER NAME</label><input class="input bank-input" id="accountName" autocomplete="name" placeholder="Name on the account"><label class="field" for="bankName">BANK NAME</label><input class="input bank-input" id="bankName" autocomplete="organization" placeholder="Bank name"><label class="field" for="accountNumber">ACCOUNT NUMBER / IBAN</label><input class="input bank-input" id="accountNumber" autocomplete="off" placeholder="Account number or IBAN"><label class="field" for="bankCode">SWIFT / BIC OR ROUTING CODE</label><input class="input bank-input" id="bankCode" autocomplete="off" placeholder="Bank identifier code"></div>`
       : "";
   const receiveOptions = type === "receive" ? options : "";
-  const swapReceiveOptions = Object.keys(meta)
-    .map(
-      (symbol) =>
-        `<option value="${symbol}" ${symbol === "USDC" ? "selected" : ""}>${symbol} — ${meta[symbol][1]}</option>`,
-    )
-    .join("");
   const swap =
     type === "swap"
-      ? `<div class="swap-trade"><div class="swap-panels"><section class="swap-panel"><div class="swap-panel-top"><span>Pay</span><span class="swap-balance">Balance <b id="swapFromBalance">0</b> <button type="button" onclick="setSwapMax()">MAX</button></span></div><div class="swap-entry"><label class="swap-token"><span class="swap-token-icon" id="swapFromIcon">₿</span><span><select id="from" aria-label="Pay asset" onchange="updateSwapQuote()">${options}</select><small id="swapFromName">Bitcoin</small></span><span class="swap-chevron">⌄</span></label><input id="amount" type="number" min="0" step="any" placeholder="0.00" oninput="updateSwapQuote()" aria-label="Amount to pay"></div></section><button type="button" class="swap-flip" onclick="flipSwapAssets()" aria-label="Switch pay and receive assets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-4-4m5 12H5l4 4"/></svg></button><section class="swap-panel swap-receive"><div class="swap-panel-top"><span>Receive</span><span class="swap-balance">Balance <b id="swapToBalance">0</b></span></div><div class="swap-entry"><label class="swap-token"><span class="swap-token-icon" id="swapToIcon">$</span><span><select id="to" aria-label="Receive asset" onchange="updateSwapQuote()">${swapReceiveOptions}</select><small id="swapToName">USD Coin</small></span><span class="swap-chevron">⌄</span></label><output class="swap-estimate" id="swapEstimate">0</output></div></section></div><div class="swap-fee-card"><div><span>Swap fee</span><strong>0.5%</strong></div><p id="swapFeeLine">A lower 0.5% fee is included in your estimate.</p><small id="swapRateLine">Rates use current market prices.</small></div></div>`
+      ? `<div class="swap-trade"><div class="swap-panels"><section class="swap-panel"><div class="swap-panel-top"><span>Pay</span><span class="swap-balance">Balance <b id="swapFromBalance">0</b> <button type="button" onclick="setSwapMax()">MAX</button></span></div><div class="swap-entry"><label class="swap-token"><span class="swap-token-icon" id="swapFromIcon">₿</span><span><select id="from" aria-label="Pay asset" onchange="updateSwapQuote()">${swapAssetOptions("BTC")}</select><small id="swapFromName">Bitcoin</small></span><span class="swap-chevron">⌄</span></label><input id="amount" type="number" min="0" step="any" placeholder="0.00" oninput="updateSwapQuote()" aria-label="Amount to pay"></div></section><button type="button" class="swap-flip" onclick="flipSwapAssets()" aria-label="Switch pay and receive assets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-4-4m5 12H5l4 4"/></svg></button><section class="swap-panel swap-receive"><div class="swap-panel-top"><span>Receive</span><span class="swap-balance">Balance <b id="swapToBalance">0</b></span></div><div class="swap-entry"><label class="swap-token"><span class="swap-token-icon" id="swapToIcon">$</span><span><select id="to" aria-label="Receive asset" onchange="updateSwapQuote()">${swapAssetOptions("USDC")}</select><small id="swapToName">USD Coin</small></span><span class="swap-chevron">⌄</span></label><output class="swap-estimate" id="swapEstimate">0</output></div></section></div><div class="swap-fee-card"><div><span>Swap fee</span><strong>0.5%</strong></div><p id="swapFeeLine">A lower 0.5% fee is included in your estimate.</p><small id="swapRateLine">Rates use current market prices.</small></div></div>`
       : `<label class="field">ASSET</label><select class="input" id="symbol" onchange="updateReceiveAddress(this.value)">${receiveOptions || options}</select>`;
   const receivePanel =
     type === "receive"
@@ -4283,10 +4277,27 @@ function swapBalance(symbol) {
     me?.assets?.find((asset) => asset.symbol === symbol)?.amount || 0,
   );
 }
+function swapAssetOptions(selectedSymbol) {
+  return Object.keys(meta)
+    .map(
+      (symbol) =>
+        `<option value="${symbol}" ${symbol === selectedSymbol ? "selected" : ""}>${symbol} — ${meta[symbol][1]} · ${formatAssetAmount(swapBalance(symbol))}</option>`,
+    )
+    .join("");
+}
 function updateSwapQuote() {
   activeSwapQuote = null;
-  const from = document.getElementById("from")?.value || "BTC";
-  const to = document.getElementById("to")?.value || "USDC";
+  const fromSelect = document.getElementById("from");
+  const toSelect = document.getElementById("to");
+  if (!fromSelect || !toSelect) return;
+  const from = fromSelect.value;
+  const to = toSelect.value;
+  fromSelect.querySelectorAll("option").forEach((option) => {
+    option.disabled = option.value === to;
+  });
+  toSelect.querySelectorAll("option").forEach((option) => {
+    option.disabled = option.value === from;
+  });
   const amount = Number(document.getElementById("amount")?.value || 0);
   const fromPrice = marketPricesReady ? livePrices[from]?.usd || 0 : 0;
   const toPrice = marketPricesReady ? livePrices[to]?.usd || 0 : 0;
