@@ -2985,7 +2985,7 @@ let activeAuthMode = null;
 let pendingNavTransition = null;
 let navigationVersion = 0;
 function beginNavTransition(tab, button) {
-  const transition = { tab, startedAt: performance.now() };
+  const transition = { tab };
   pendingNavTransition = transition;
   button.classList.remove("nav-loaded");
   button.classList.add("nav-loading");
@@ -2994,14 +2994,28 @@ function beginNavTransition(tab, button) {
 async function finishNavTransition(tab) {
   const transition = pendingNavTransition;
   if (!transition || transition.tab !== tab) return;
-  const remaining = Math.max(0, 4000 - (performance.now() - transition.startedAt));
-  if (remaining) await new Promise((resolve) => setTimeout(resolve, remaining));
   if (pendingNavTransition !== transition) return;
   pendingNavTransition = null;
-  const button = document.getElementById(tab === "earn" ? "earnTab" : "supportTab");
+  const button = document.getElementById(
+    { earn: "earnTab", support: "supportTab", admin: "adminTab" }[tab],
+  );
   button?.classList.remove("nav-loading");
   button?.removeAttribute("aria-busy");
   button?.classList.add("nav-loaded");
+}
+function showRouteLoading(route) {
+  const titles = { earn: "Earn", support: "Support", admin: "Admin console" };
+  const content = document.querySelector(".content");
+  if (!content) return;
+  content.innerHTML = `<section class="route-loading" role="status" aria-live="polite"><span class="startup-spinner" aria-hidden="true"></span><h1>Loading ${titles[route]}</h1><p>Preparing the latest information for your account…</p></section>`;
+}
+function showRouteError(route, error) {
+  const titles = { earn: "Earn", admin: "Admin console" };
+  const title = titles[route] || "This page";
+  shell(
+    `<section class="card route-error" role="alert"><h1>${title} couldn't load</h1><p class="error">${escapeHtml(error.message || "Please try again.")}</p><button class="primary" type="button" onclick="${route}()">Try again</button></section>`,
+    route,
+  );
 }
 function localizeApp(root = document.body) {
   if (landingLanguage === "en") return;
@@ -3293,7 +3307,6 @@ async function submitAuth(mode) {
       <div style="font-size:0.96rem;color:#cbd5e1;">Securely signing you in…</div>
     </div><div id="err"></div></div></section>`;
 
-    await new Promise((resolve) => setTimeout(resolve, 5000));
     dashboard();
   } catch (error) {
     const errorElement = document.getElementById("err");
@@ -3336,7 +3349,14 @@ function shell(body, tab = "dashboard") {
     navButton("Swap", "⟳", "walletModal('swap')"),
     navButton("Add funds", "＋", "walletModal('receive')"),
     me.role === "admin"
-      ? navButton("Admin", "♙", "admin()", tab === "admin", "adminTab")
+      ?       navButton(
+        "Admin",
+        "♙",
+        "admin()",
+        tab === "admin",
+        "adminTab",
+        pendingNavTransition?.tab === "admin" ? "nav-loading" : "",
+      )
       : navButton(
           "Support",
           "☏",
@@ -3348,7 +3368,11 @@ function shell(body, tab = "dashboard") {
   ].join("");
   app.innerHTML = `<div class="app-shell ${tab === "support" ? "support-app-shell" : ""}"><aside class="side">${brand}<div class="menu" role="navigation" aria-label="Primary navigation">${menu}</div><div class="side-footer"><button class="signout-switch" type="button" onclick="logout()" aria-label="Sign out" title="Sign out"><span class="sr-only">Sign out</span><span class="signout-switch-track" aria-hidden="true"><span class="signout-switch-knob"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3M21 19V5a2 2 0 0 0-2-2h-6"/></svg></span></span></button></div></aside><section class="content">${body}</section></div>`;
   if (pendingNavTransition?.tab === tab)
-    document.getElementById(tab === "earn" ? "earnTab" : "supportTab")?.setAttribute("aria-busy", "true");
+    document
+      .getElementById(
+        { earn: "earnTab", support: "supportTab", admin: "adminTab" }[tab],
+      )
+      ?.setAttribute("aria-busy", "true");
   localizeApp(app);
   refreshSupportBadges();
   if (!supportBadgeTimer)
@@ -3694,12 +3718,18 @@ function gamePairsForLevel(level) {
 }
 async function earn() {
   const routeVersion = navigationVersion;
-  let referralRequests = [];
-  let reliefRequest = null;
+  let referralRequests;
+  let reliefRequest;
   try {
-    referralRequests = await api("/api/earn/referrals");
-  } catch {}
-  try { reliefRequest = await api("/api/earn/crypto-relief"); } catch {}
+    [referralRequests, reliefRequest] = await Promise.all([
+      api("/api/earn/referrals"),
+      api("/api/earn/crypto-relief"),
+    ]);
+  } catch (error) {
+    if (routeVersion === navigationVersion) showRouteError("earn", error);
+    await finishNavTransition("earn");
+    return;
+  }
   if (routeVersion !== navigationVersion) return;
   clearInterval(puzzleTimer);
   const balance = portfolioValue(me.assets, livePrices, me.stakes);
@@ -3856,7 +3886,6 @@ function stakeNextRewardDate(stake) {
   date.setUTCDate(Math.min(day, lastDay));
   return date;
 }
-const MODAL_OPEN_DELAY_MS = 2000;
 async function waitForEarnModalOpen(button) {
   if (!button || button.dataset.modalOpening === "true") return false;
   clearClickLoading(button);
@@ -3864,9 +3893,6 @@ async function waitForEarnModalOpen(button) {
   button.disabled = true;
   button.classList.add("is-click-loading");
   button.setAttribute("aria-busy", "true");
-  await new Promise((resolve) =>
-    window.setTimeout(resolve, MODAL_OPEN_DELAY_MS),
-  );
   const shouldOpen = button.isConnected && activeRoute === "earn";
   clearClickLoading(button);
   button.disabled = false;
@@ -4387,9 +4413,11 @@ async function admin() {
       `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header>${adminSupportInbox(supportConversations)}${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`,
       "admin",
     );
-  } catch {
+    await finishNavTransition("admin");
+  } catch (error) {
     if (routeVersion !== navigationVersion) return;
-    dashboard();
+    showRouteError("admin", error);
+    await finishNavTransition("admin");
   }
 }
 function pendingCryptoRelief(requests) {
@@ -4773,11 +4801,15 @@ document.addEventListener("click", (event) => {
     document.querySelectorAll(".menu button").forEach((item) => {
       item.classList.remove("active", "nav-loading", "nav-loaded");
       item.removeAttribute("aria-busy");
+      item.removeAttribute("aria-current");
     });
     if (menuButton) {
       button.classList.add("active");
-      if (route === "earn" || route === "support")
+      button.setAttribute("aria-current", "page");
+      if (["earn", "support", "admin"].includes(route)) {
         beginNavTransition(route, button);
+        showRouteLoading(route);
+      }
       return;
     }
   }

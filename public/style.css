@@ -412,7 +412,9 @@ nav {
 #earnTab.nav-loading::after,
 #earnTab.nav-loaded::after,
 #supportTab.nav-loading::after,
-#supportTab.nav-loaded::after {
+#supportTab.nav-loaded::after,
+#adminTab.nav-loading::after,
+#adminTab.nav-loaded::after {
   position: absolute;
   content: "";
   left: 12px;
@@ -424,7 +426,8 @@ nav {
   background: var(--purple);
 }
 #earnTab.nav-loading::after,
-#supportTab.nav-loading::after {
+#supportTab.nav-loading::after,
+#adminTab.nav-loading::after {
   background: linear-gradient(90deg, #8d79ff 0%, #d5ceff 48%, #8d79ff 100%);
   background-size: 220% 100%;
   animation: nav-indicator-flow 1s ease-in-out infinite;
@@ -753,6 +756,25 @@ nav {
   border-radius: 50%;
   animation: loading-spin 0.9s linear infinite;
 }
+.route-loading {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: min(52vh, 480px);
+  padding: 32px 18px;
+  text-align: center;
+}
+.route-loading .startup-spinner { margin: 0 0 20px; }
+.route-loading h1 {
+  margin: 0;
+  font: 600 24px "Space Grotesk";
+}
+.route-loading p {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+.route-error { max-width: 720px; margin: 32px auto; }
+.route-error h1 { margin-top: 0; font: 600 24px "Space Grotesk"; }
 .startup-card p {
   margin: 18px 0 5px;
   color: #e6e7ef;
@@ -1471,7 +1493,9 @@ nav {
   #earnTab.nav-loading::after,
   #earnTab.nav-loaded::after,
   #supportTab.nav-loading::after,
-  #supportTab.nav-loaded::after {
+  #supportTab.nav-loaded::after,
+  #adminTab.nav-loading::after,
+  #adminTab.nav-loaded::after {
     right: 12px;
     bottom: -1px;
     left: 12px;
@@ -2187,7 +2211,9 @@ nav {
   #earnTab.nav-loading::after,
   #earnTab.nav-loaded::after,
   #supportTab.nav-loading::after,
-  #supportTab.nav-loaded::after {
+  #supportTab.nav-loaded::after,
+  #adminTab.nav-loading::after,
+  #adminTab.nav-loaded::after {
     right: auto;
     bottom: 1px;
     left: calc(50% - 9px);
