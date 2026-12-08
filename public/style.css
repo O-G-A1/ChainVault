@@ -2091,3 +2091,134 @@ nav {
   .crypto-relief-retry { align-items: stretch; flex-direction: column; gap: 12px; }
   .crypto-relief-retry .primary { width: 100%; }
 }
+
+@media (max-width: 800px) {
+  .side {
+    position: static;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 15px 18px 0;
+    border: 0;
+    background: transparent;
+  }
+  .side .brand { padding: 0; }
+  .menu {
+    position: fixed;
+    z-index: 30;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0;
+    height: calc(68px + env(safe-area-inset-bottom, 0px));
+    margin: 0;
+    padding: 7px 6px max(7px, env(safe-area-inset-bottom, 0px));
+    overflow: visible;
+    border: 0;
+    border-top: 1px solid #2a3040;
+    background: rgb(13 17 27 / 96%);
+    box-shadow: 0 -12px 30px rgb(0 0 0 / 24%);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+  .menu button,
+  .menu button[onclick="walletModal('receive')"] {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    min-width: 0;
+    min-height: 52px;
+    margin: 0;
+    padding: 4px 1px;
+    overflow: visible;
+    border: 0;
+    border-radius: 12px;
+    color: #959daf;
+    background: transparent;
+    font-size: 10px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .menu button:hover:not(.active) {
+    color: #e6e8f0;
+    background: #ffffff08;
+  }
+  .menu button.active,
+  .menu button.active:hover {
+    color: #c7bdff;
+    background: transparent;
+  }
+  .menu button.active::after { display: none; }
+  .menu-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 27px;
+    border-radius: 9px;
+    color: currentColor;
+    font-size: 19px;
+    line-height: 1;
+    transition: color 160ms ease, background 160ms ease;
+  }
+  .menu button.active .menu-icon {
+    color: #e5dfff;
+    background: #40376e;
+  }
+  .menu-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .menu .nav-badge {
+    position: absolute;
+    top: 1px;
+    right: calc(50% - 24px);
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border: 2px solid #0d111b;
+    font-size: 9px;
+  }
+  #earnTab.nav-loading::after,
+  #earnTab.nav-loaded::after,
+  #supportTab.nav-loading::after,
+  #supportTab.nav-loaded::after {
+    right: auto;
+    bottom: 1px;
+    left: calc(50% - 9px);
+    width: 18px;
+    height: 2px;
+  }
+  .side-footer {
+    display: block;
+    position: static;
+    margin: 0;
+  }
+  .side-footer .signout-switch {
+    width: 48px;
+    height: 38px;
+    padding: 4px;
+  }
+  .side-footer .signout-switch-knob {
+    width: 28px;
+    height: 28px;
+  }
+  .side-footer .signout-switch-knob svg {
+    width: 15px;
+    height: 15px;
+  }
+  .side-footer .signout-switch:hover .signout-switch-knob,
+  .side-footer .signout-switch:focus-visible .signout-switch-knob {
+    transform: translateX(10px);
+  }
+  .content {
+    margin: 0;
+    padding: 22px 18px calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+  .app-shell:not(.support-app-shell) { min-height: 100dvh; }
+}

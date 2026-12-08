@@ -3320,7 +3320,33 @@ function shell(body, tab = "dashboard") {
     adminSupportChatTimer = null;
     adminSupportConversationId = null;
   }
-  app.innerHTML = `<div class="app-shell ${tab === "support" ? "support-app-shell" : ""}"><aside class="side">${brand}<div class="menu"><button class="${tab === "dashboard" ? "active" : ""}" onclick="dashboard()">◈ &nbsp; Overview</button><button id="earnTab" class="${tab === "earn" ? "active" : ""} ${pendingNavTransition?.tab === "earn" ? "nav-loading" : ""}" onclick="earn()">✦ &nbsp; Earn</button><button class="${tab === "activity" ? "active" : ""}" onclick="activity()">⇄ &nbsp; Activity</button><button onclick="walletModal('receive')">＋ &nbsp; Add funds</button>${me.role === "admin" ? `<button class="${tab === "admin" ? "active" : ""}" onclick="admin()" id="adminTab">♙ &nbsp; Admin Console<span class="nav-badge" id="adminSupportBadge" hidden></span></button>` : `<button class="support-tab ${tab === "support" ? "active" : ""} ${pendingNavTransition?.tab === "support" ? "nav-loading" : ""}" onclick="support()" id="supportTab">☏ &nbsp; Chat with support<span class="nav-badge" id="supportUnreadBadge" hidden></span></button>`}</div><div class="side-footer"><button class="signout-switch" type="button" onclick="logout()" aria-label="Sign out" title="Sign out"><span class="sr-only">Sign out</span><span class="signout-switch-track" aria-hidden="true"><span class="signout-switch-knob"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3M21 19V5a2 2 0 0 0-2-2h-6"/></svg></span></span></button></div></aside><section class="content">${body}</section></div>`;
+  const navButton = (label, icon, action, isActive = false, id = "", extra = "") =>
+    `<button${id ? ` id="${id}"` : ""} class="${isActive ? "active " : ""}${extra}" onclick="${action}" aria-label="${label}"${isActive ? ' aria-current="page"' : ""}><span class="menu-icon" aria-hidden="true">${icon}</span><span class="menu-label">${label}</span>${id === "adminTab" ? '<span class="nav-badge" id="adminSupportBadge" hidden></span>' : ""}${id === "supportTab" ? '<span class="nav-badge" id="supportUnreadBadge" hidden></span>' : ""}</button>`;
+  const menu = [
+    navButton("Overview", "◈", "dashboard()", tab === "dashboard"),
+    navButton(
+      "Earn",
+      "✦",
+      "earn()",
+      tab === "earn",
+      "earnTab",
+      pendingNavTransition?.tab === "earn" ? "nav-loading" : "",
+    ),
+    navButton("Activity", "⇄", "activity()", tab === "activity"),
+    navButton("Swap", "⟳", "walletModal('swap')"),
+    navButton("Add funds", "＋", "walletModal('receive')"),
+    me.role === "admin"
+      ? navButton("Admin", "♙", "admin()", tab === "admin", "adminTab")
+      : navButton(
+          "Support",
+          "☏",
+          "support()",
+          tab === "support",
+          "supportTab",
+          `support-tab ${pendingNavTransition?.tab === "support" ? "nav-loading" : ""}`,
+        ),
+  ].join("");
+  app.innerHTML = `<div class="app-shell ${tab === "support" ? "support-app-shell" : ""}"><aside class="side">${brand}<div class="menu" role="navigation" aria-label="Primary navigation">${menu}</div><div class="side-footer"><button class="signout-switch" type="button" onclick="logout()" aria-label="Sign out" title="Sign out"><span class="sr-only">Sign out</span><span class="signout-switch-track" aria-hidden="true"><span class="signout-switch-knob"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3M21 19V5a2 2 0 0 0-2-2h-6"/></svg></span></span></button></div></aside><section class="content">${body}</section></div>`;
   if (pendingNavTransition?.tab === tab)
     document.getElementById(tab === "earn" ? "earnTab" : "supportTab")?.setAttribute("aria-busy", "true");
   localizeApp(app);
@@ -4131,7 +4157,7 @@ function walletModal(type) {
       : "";
   document.body.insertAdjacentHTML(
     "beforeend",
-    `<div class="modal-bg" id="modal"><div class="modal ${type === "swap" ? "swap-modal" : ""}"><div class="modal-head"><h2>${titles[type]}</h2><button class="close" onclick="modal.remove()">×</button></div><div id="modalError"></div>${fields}${swap}${receivePanel}${type === "swap" ? "" : `<label class="field" for="amount">AMOUNT</label><input class="input" id="amount" type="number" min="0" step="any" placeholder="0.00">`}<button class="primary wide" id="walletSubmitButton" onclick="submitWallet('${type}')">${type === "receive" ? "Request deposit approval" : type === "send" ? "Request send" : "Swap"}</button><p class="small" id="walletModalNote" style="margin-top:16px">${type === "receive" ? "Your request will appear in your activity and is credited only after blockchain confirmation." : type === "send" ? "Your balance is not deducted until blockchain confirmation." : "Review your estimated output before confirming."}</p></div></div>`,
+    `<div class="modal-bg" id="modal"><div class="modal ${type === "swap" ? "swap-modal" : ""}"><div class="modal-head"><h2>${titles[type]}</h2><button class="close" onclick="document.getElementById('modal')?.remove()">×</button></div><div id="modalError"></div>${fields}${swap}${receivePanel}${type === "swap" ? "" : `<label class="field" for="amount">AMOUNT</label><input class="input" id="amount" type="number" min="0" step="any" placeholder="0.00">`}<button class="primary wide" id="walletSubmitButton" onclick="submitWallet('${type}')">${type === "receive" ? "Request deposit approval" : type === "send" ? "Request send" : "Swap"}</button><p class="small" id="walletModalNote" style="margin-top:16px">${type === "receive" ? "Your request will appear in your activity and is credited only after blockchain confirmation." : type === "send" ? "Your balance is not deducted until blockchain confirmation." : "Review your estimated output before confirming."}</p></div></div>`,
   );
   const walletModalElement = document.getElementById("modal");
   if (walletModalElement && lastClickedButton) modalTriggers.set(walletModalElement, lastClickedButton);
