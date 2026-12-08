@@ -1890,9 +1890,27 @@ nav {
   .puzzle-tile, .puzzle-foot #puzzleStartButton, .puzzle-foot .quit-puzzle-button { transition: none; }
 }
 
-.earn-section { display: grid; gap: 18px; }
-.earn-section + .earn-section { margin-top: 38px; padding-top: 32px; border-top: 1px solid var(--line); }
-.earn-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.earn-section {
+  display: grid;
+  gap: 18px;
+  position: relative;
+  margin: 0;
+  padding: 24px;
+  border: 1px solid #3b465d;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #151b28 0%, #111620 100%);
+  box-shadow: 0 14px 34px rgba(4, 8, 16, .18), inset 0 1px 0 rgba(255, 255, 255, .025);
+}
+.earn-section + .earn-section { margin-top: 20px; }
+.earn-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 4px 0 18px;
+  border-bottom: 1px solid #30384a;
+}
+.earn-section-heading > div:first-child { padding-left: 14px; border-left: 3px solid #7769cf; }
 .earn-section-heading h2 { margin: 6px 0 0; font: 600 23px "Space Grotesk"; letter-spacing: -.5px; }
 .earn-section-heading p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .earn-section-value { display: grid; gap: 5px; text-align: right; }
@@ -1910,9 +1928,9 @@ nav {
 .game-section .game-profit-head > .small { text-align: right; }
 .game-section .puzzle-card { min-height: 0; }
 @media (max-width: 520px) {
-  .earn-section { gap: 14px; }
-  .earn-section + .earn-section { margin-top: 28px; padding-top: 24px; }
-  .earn-section-heading { align-items: flex-start; }
+  .earn-section { gap: 14px; padding: 16px; border-radius: 14px; }
+  .earn-section + .earn-section { margin-top: 14px; }
+  .earn-section-heading { align-items: flex-start; padding-bottom: 14px; }
   .earn-section-heading h2 { font-size: 20px; }
   .earn-section-value strong { font-size: 17px; }
   .earn-section-value span { max-width: 110px; line-height: 1.4; }
