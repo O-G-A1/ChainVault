@@ -32,20 +32,24 @@ button {
 }
 button.is-click-loading {
   position: relative;
+  isolation: isolate;
 }
 button.is-click-loading::after {
   content: "";
   position: absolute;
   top: 50%;
-  right: 9px;
-  width: 13px;
-  height: 13px;
-  margin-top: -7px;
+  left: 50%;
+  width: clamp(12px, 0.9em, 16px);
+  aspect-ratio: 1;
   border: 2px solid rgb(255 255 255 / 35%);
-  border-top-color: currentColor;
+  border-top-color: #fff;
   border-radius: 50%;
-  animation: loading-spin 0.75s linear infinite;
+  transform: translate(-50%, -50%);
+  animation: button-loading-spin 0.75s linear infinite;
   pointer-events: none;
+}
+button.is-click-loading {
+  color: transparent;
 }
 .brand {
   font: 700 22px "Space Grotesk";
@@ -862,9 +866,16 @@ nav {
     transform: rotate(360deg);
   }
 }
+@keyframes button-loading-spin {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   button.is-click-loading::after {
-    animation-duration: 2.5s;
+    animation: none;
+    border-color: transparent;
+    border-top-color: #fff;
   }
 }
 .modal-bg {

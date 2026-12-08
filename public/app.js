@@ -11,6 +11,9 @@ let adminSupportConversationId = null;
 const SESSION_IDLE_MS = 60 * 60 * 1000;
 const LAST_ACTIVITY_KEY = "vf_last_activity";
 let lastHeartbeatAt = 0;
+const clickLoadingTimers = new WeakMap();
+const clickLoadingRequests = new WeakMap();
+let pendingClickApiContext = null;
 function clearLocalSession() {
   [
     supportChatTimer,
@@ -67,20 +70,52 @@ document.addEventListener("visibilitychange", () => {
 });
 window.setInterval(checkIdleSession, 15_000);
 const api = async (url, options = {}) => {
-  const response = await fetch(url, {
-    ...options,
-    headers: {
+  const loadingButton = pendingClickApiContext?.button;
+  if (loadingButton) {
+    const requestCount = clickLoadingRequests.get(loadingButton) || 0;
+    clickLoadingRequests.set(loadingButton, requestCount + 1);
+    if (!requestCount) {
+      clickLoadingTimers.set(
+        loadingButton,
+        window.setTimeout(() => {
+          if (
+            clickLoadingRequests.get(loadingButton) &&
+            loadingButton.isConnected &&
+            !loadingButton.querySelector(".button-spinner")
+          ) {
+            loadingButton.classList.add("is-click-loading");
+            loadingButton.setAttribute("aria-busy", "true");
+          }
+        }, 120),
+      );
+    }
+  }
+  try {
+    const response = await fetch(url, {
+      ...options,
+      headers: {
       "Content-Type": "application/json",
       ...(token && { Authorization: `Bearer ${token}` }),
-      ...options.headers,
-    },
-  });
-  const contentType = response.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-    ? await response.json()
-    : { error: `Server returned ${response.status} instead of JSON.` };
-  if (!response.ok) throw new Error(data.error || "Something went wrong.");
-  return data;
+        ...options.headers,
+      },
+    });
+    const contentType = response.headers.get("content-type") || "";
+    const data = contentType.includes("application/json")
+      ? await response.json()
+      : { error: `Server returned ${response.status} instead of JSON.` };
+    if (!response.ok) throw new Error(data.error || "Something went wrong.");
+    return data;
+  } finally {
+    if (loadingButton) {
+      const requestCount = clickLoadingRequests.get(loadingButton) || 0;
+      if (requestCount <= 1) {
+        clickLoadingRequests.delete(loadingButton);
+        clearClickLoading(loadingButton);
+      } else {
+        clickLoadingRequests.set(loadingButton, requestCount - 1);
+      }
+    }
+  }
 };
 function inAppDialog({ title, message, confirmLabel = "OK", cancelLabel }) {
   return new Promise((resolve) => {
@@ -4365,16 +4400,13 @@ async function submitWallet(type) {
       body: JSON.stringify(body),
     });
     if (type === "swap" && confirmButton) {
-      confirmButton.innerHTML = "✓ Swapped";
-      await new Promise((resolve) => setTimeout(resolve, 900));
+      confirmButton.textContent = "✓ Swapped";
     }
     if (type === "receive") {
       if (confirmButton) {
         confirmButton.disabled = true;
-        confirmButton.innerHTML =
-          '<span class="button-spinner"></span> Confirmed';
+        confirmButton.textContent = "✓ Confirmed";
       }
-      await new Promise((resolve) => setTimeout(resolve, 3000));
     }
     const modalElement = document.getElementById("modal");
     clearClickLoading(modalTriggers.get(modalElement));
@@ -4774,14 +4806,14 @@ async function logout() {
   clearLocalSession();
   landing();
 }
-const clickLoadingTimers = new WeakMap();
 function clearClickLoading(button) {
   if (!button) return;
   const timer = clickLoadingTimers.get(button);
   if (timer) window.clearTimeout(timer);
   clickLoadingTimers.delete(button);
+  const wasLoading = button.classList.contains("is-click-loading");
   button.classList.remove("is-click-loading");
-  button.removeAttribute("aria-busy");
+  if (wasLoading) button.removeAttribute("aria-busy");
 }
 document.addEventListener("click", (event) => {
   const button = event.target.closest?.("button");
@@ -4823,15 +4855,11 @@ document.addEventListener("click", (event) => {
   )
     return;
 
-  clearClickLoading(button);
-  button.classList.add("is-click-loading");
-  button.setAttribute("aria-busy", "true");
-  clickLoadingTimers.set(
-    button,
-    window.setTimeout(() => {
-      clearClickLoading(button);
-    }, 4000),
-  );
+  const context = { button };
+  pendingClickApiContext = context;
+  window.setTimeout(() => {
+    if (pendingClickApiContext === context) pendingClickApiContext = null;
+  }, 0);
 }, true);
 async function boot() {
   if (!token) return landing();
