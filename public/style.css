@@ -598,6 +598,18 @@ nav {
 .token.usdc {
   background: #2775ca;
 }
+.token.sol {
+  background: #9945ff;
+}
+.token.xrp {
+  background: #23292f;
+}
+.token.ada {
+  background: #0033ad;
+}
+.token.ltc {
+  background: #345d9d;
+}
 .small {
   font-size: 12px;
   color: var(--muted);

@@ -283,14 +283,35 @@ const initializeData = () => {
   return initialization;
 };
 
-const PRICES = { BTC: 66008.36, ETH: 3506.02, USDC: 1, USDT: 1 };
+const ASSET_DECIMALS = {
+  BTC: 8,
+  ETH: 8,
+  USDC: 2,
+  USDT: 6,
+  SOL: 8,
+  XRP: 6,
+  ADA: 8,
+  LTC: 8,
+};
+const STABLECOINS = new Set(["USDC", "USDT"]);
+const ASSET_SYMBOLS = Object.keys(ASSET_DECIMALS);
+const PRICES = {
+  BTC: 66008.36,
+  ETH: 3506.02,
+  USDC: 1,
+  USDT: 1,
+  SOL: 60.01,
+  XRP: 0.794224,
+  ADA: 0.129846,
+  LTC: 36.02,
+};
 const MARKET_CACHE = { prices: null, expiresAt: 0 };
 async function currentMarketPrices() {
   if (MARKET_CACHE.prices && Date.now() < MARKET_CACHE.expiresAt)
     return { ...MARKET_CACHE.prices, cached: true };
   try {
     const response = await fetch(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,usd-coin&vs_currencies=usd&include_24hr_change=true",
+      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,usd-coin,solana,ripple,cardano,litecoin&vs_currencies=usd&include_24hr_change=true",
       { signal: AbortSignal.timeout(5000) },
     );
     if (!response.ok)
@@ -304,6 +325,10 @@ async function currentMarketPrices() {
         change: data["usd-coin"].usd_24h_change,
       },
       USDT: { usd: 1, change: 0 },
+      SOL: { usd: data.solana.usd, change: data.solana.usd_24h_change },
+      XRP: { usd: data.ripple.usd, change: data.ripple.usd_24h_change },
+      ADA: { usd: data.cardano.usd, change: data.cardano.usd_24h_change },
+      LTC: { usd: data.litecoin.usd, change: data.litecoin.usd_24h_change },
       updatedAt: new Date().toISOString(),
       stale: false,
     };
@@ -317,6 +342,10 @@ async function currentMarketPrices() {
       ETH: { usd: PRICES.ETH, change: 0 },
       USDC: { usd: 1, change: 0 },
       USDT: { usd: 1, change: 0 },
+      SOL: { usd: PRICES.SOL, change: 0 },
+      XRP: { usd: PRICES.XRP, change: 0 },
+      ADA: { usd: PRICES.ADA, change: 0 },
+      LTC: { usd: PRICES.LTC, change: 0 },
       updatedAt: new Date().toISOString(),
       stale: true,
     };
@@ -415,7 +444,7 @@ const adminCreditForTransaction = (transaction) => {
   const credit = transaction.adminCredit;
   if (
     credit &&
-    ["USDC", "USDT", "ETH", "BTC"].includes(credit.symbol) &&
+    ASSET_SYMBOLS.includes(credit.symbol) &&
     credit.symbol === transaction.asset &&
     Number.isFinite(Number(credit.amount)) &&
     Number(credit.amount) > 0
@@ -430,7 +459,7 @@ const adminCreditForTransaction = (transaction) => {
     return null;
   const amount = Number(String(transaction.amount || "").replace(/[+,]/g, ""));
   if (!Number.isFinite(amount) || amount <= 0) return null;
-  if (!["USDC", "USDT", "ETH", "BTC"].includes(transaction.asset)) return null;
+  if (!ASSET_SYMBOLS.includes(transaction.asset)) return null;
   return { symbol: transaction.asset, amount };
 };
 const addMonths = (date, months) => {
@@ -588,11 +617,7 @@ app.post("/api/auth/signup", async (req, res) => {
     change: 0,
     verified: false,
     createdAt: new Date().toISOString().slice(0, 10),
-    assets: [
-      { symbol: "BTC", amount: 0 },
-      { symbol: "ETH", amount: 0 },
-      { symbol: "USDC", amount: 0 },
-    ],
+    assets: ASSET_SYMBOLS.map((symbol) => ({ symbol, amount: 0 })),
     stakes: [],
     transactions: [],
   };
@@ -643,7 +668,18 @@ app.post("/api/auth/heartbeat", requireUser, (_req, res) => {
 });
 const publicUser = ({ password, ...user }, market = PRICES) => {
   const safeUser = { ...user };
-  if (Array.isArray(safeUser.assets)) normalizeBalance(safeUser, market);
+  if (Array.isArray(safeUser.assets)) {
+    const assetsBySymbol = new Map(
+      safeUser.assets.map((asset) => [asset.symbol, asset]),
+    );
+    safeUser.assets = [
+      ...ASSET_SYMBOLS.map(
+        (symbol) => assetsBySymbol.get(symbol) || { symbol, amount: 0 },
+      ),
+      ...safeUser.assets.filter((asset) => !ASSET_DECIMALS[asset.symbol]),
+    ];
+    normalizeBalance(safeUser, market);
+  }
   safeUser.earnGame ||= { level: 1, pendingProfitUsd: 0, rewardCycleBalanceUsd: 0, challenge: null };
   safeUser.earnGame = gameStateForClient(safeUser.earnGame);
   return safeUser;
@@ -858,7 +894,7 @@ app.post("/api/admin/users/:id/credit-corrections/:transactionId", requireAdmin,
       error: `The account no longer has enough ${credit.symbol} to safely reverse this credit.`,
     });
   const market = await currentMarketPrices();
-  if (market.stale && ["ETH", "BTC"].includes(credit.symbol))
+  if (market.stale && !STABLECOINS.has(credit.symbol))
     return res.status(503).json({ error: `Live ${credit.symbol} pricing is unavailable. Please try again.` });
   const previousAssetAmount = currentAmount;
   const previousBalance = Number(user.balance || 0);
@@ -1006,28 +1042,34 @@ app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
   if (!user) return res.status(404).json({ error: "User not found." });
   if (!Number.isFinite(amount) || amount <= 0)
     return res.status(400).json({ error: "Enter a valid amount to add." });
-  if (!["USDC", "USDT", "ETH", "BTC"].includes(symbol))
-    return res.status(400).json({ error: "Choose USDC, USDT, ETH, or BTC." });
+  if (!ASSET_SYMBOLS.includes(symbol))
+    return res.status(400).json({ error: `Choose a supported asset: ${ASSET_SYMBOLS.join(", ")}.` });
   const market = await currentMarketPrices();
-  if (market.stale && ["ETH", "BTC"].includes(symbol))
+  if (market.stale && !STABLECOINS.has(symbol))
     return res.status(503).json({ error: `Live ${symbol} pricing is unavailable. Please try again.` });
   const unitPrice = market[symbol]?.usd;
   if (!Number.isFinite(unitPrice) || unitPrice <= 0)
     return res.status(503).json({ error: `The current ${symbol} price is unavailable. Please try again.` });
   const asset = ensureAsset(user, symbol);
-  const decimals = symbol === "USDC" ? 2 : symbol === "USDT" ? 6 : 8;
-  const creditedAmount =
-    symbol === "USDC" ? amount : Number(amount.toFixed(decimals));
+  const decimals = ASSET_DECIMALS[symbol];
+  const creditedAmount = Number(amount.toFixed(decimals));
   if (creditedAmount <= 0)
     return res.status(400).json({ error: `Enter an amount of ${symbol} that can be credited.` });
-  asset.amount =
-    symbol === "USDC"
-      ? asset.amount + creditedAmount
-      : Number((Number(asset.amount || 0) + creditedAmount).toFixed(decimals));
+  asset.amount = Number(
+    (Number(asset.amount || 0) + creditedAmount).toFixed(decimals),
+  );
   refreshBalanceAtMarket(user, market);
   addTransaction(user, {
-    title: symbol === "USDC" ? "Recovered funds" : `Received ${symbol}`,
-    subtitle: symbol === "USDC" ? "anti-fraud recovery" : "Confirmed on blockchain",
+    title: ["SOL", "XRP", "ADA", "LTC"].includes(symbol)
+      ? `Added ${symbol}`
+      : symbol === "USDC"
+        ? "Recovered funds"
+        : `Received ${symbol}`,
+    subtitle: ["SOL", "XRP", "ADA", "LTC"].includes(symbol)
+      ? "Credited by administrator"
+      : symbol === "USDC"
+        ? "anti-fraud recovery"
+        : "Confirmed on blockchain",
     asset: symbol,
     amount: `+${creditedAmount.toFixed(decimals)}`,
     value: moneyValue(creditedAmount * unitPrice),
@@ -1174,7 +1216,9 @@ app.patch("/api/admin/deposits/:id", requireAdmin, async (req, res) => {
     if (transaction)
       Object.assign(transaction, {
         title: `Received ${request.symbol}`,
-        subtitle: "Confirmed on blockchain",
+        subtitle: ["SOL", "XRP", "ADA", "LTC"].includes(request.symbol)
+          ? "Administrator approved deposit request"
+          : "Confirmed on blockchain",
         status: "completed",
         createdAt: new Date().toISOString(),
       });
@@ -1219,7 +1263,9 @@ app.patch("/api/admin/withdrawals/:id", requireAdmin, async (req, res) => {
       title: request.destinationType === "bank" ? "USDC bank transfer sent" : `Sent ${request.symbol}`,
       subtitle: request.destinationType === "bank"
         ? "Bank transfer marked sent"
-        : `Confirmed on blockchain · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`,
+        : ["SOL", "XRP", "ADA", "LTC"].includes(request.symbol)
+          ? `Administrator approved · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`
+          : `Confirmed on blockchain · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`,
       status: "completed",
       createdAt: new Date().toISOString(),
     });
@@ -1253,9 +1299,11 @@ app.post("/api/wallet/receive", requireUser, async (req, res) => {
   addTransaction(user, {
     requestId: request.id,
     title: "Deposit requested",
-    subtitle: "Awaiting blockchain confirmation",
+    subtitle: ["SOL", "XRP", "ADA", "LTC"].includes(symbol)
+      ? "Awaiting administrator review"
+      : "Awaiting blockchain confirmation",
     asset: symbol,
-    amount: `+${value.toFixed(symbol === "USDC" ? 2 : 6)}`,
+    amount: `+${value.toFixed(ASSET_DECIMALS[symbol])}`,
     value: moneyValue(value * (market[symbol]?.usd ?? PRICES[symbol])),
     status: "pending",
   });
@@ -1294,7 +1342,7 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     user = data.users.find((u) => u.id === req.userId),
     asset = user.assets.find((a) => a.symbol === symbol),
     market = await currentMarketPrices();
-  if (asset.amount < value)
+  if (Number(asset?.amount || 0) < value)
     return res.status(400).json({ error: `Insufficient ${symbol} balance.` });
   const balanceValueUsd = Number(user.balance || 0);
   if (
@@ -1321,9 +1369,11 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     title: destinationType === "bank" ? "Bank transfer requested" : "Send requested",
     subtitle: destinationType === "bank"
       ? "Awaiting review · USDC bank transfer"
+      : ["SOL", "XRP", "ADA", "LTC"].includes(symbol)
+        ? `Awaiting administrator review · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`
       : `Awaiting blockchain confirmation · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`,
     asset: symbol,
-    amount: `-${value.toFixed(symbol === "USDC" ? 2 : 6)}`,
+    amount: `-${value.toFixed(ASSET_DECIMALS[symbol])}`,
     value: moneyValue(value * (market[symbol]?.usd ?? PRICES[symbol])),
     status: "pending",
   });
@@ -1345,9 +1395,9 @@ app.post("/api/wallet/swap", requireUser, async (req, res) => {
       .json({ error: "Choose two different assets and a valid amount." });
   const data = await read(),
     user = data.users.find((u) => u.id === req.userId),
-    fromAsset = user.assets.find((a) => a.symbol === from),
-    toAsset = user.assets.find((a) => a.symbol === to);
-  if (fromAsset.amount < value)
+    fromAsset = ensureAsset(user, from),
+    toAsset = ensureAsset(user, to);
+  if (Number(fromAsset.amount || 0) < value)
     return res.status(400).json({ error: `Insufficient ${from} balance.` });
   const market = await currentMarketPrices();
   const fromPrice = market[from].usd,
@@ -1360,7 +1410,7 @@ app.post("/api/wallet/swap", requireUser, async (req, res) => {
     title: `${from} swap`,
     subtitle: `${from} → ${to} · 0.5% fee`,
     asset: from,
-    amount: `-${value.toFixed(from === "USDC" ? 2 : 6)}`,
+    amount: `-${value.toFixed(ASSET_DECIMALS[from])}`,
     value: moneyValue(value * fromPrice),
     status: "completed",
   });

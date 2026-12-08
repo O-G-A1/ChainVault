@@ -194,6 +194,10 @@ let livePrices = {
   ETH: { usd: 3506.02, change: 0 },
   USDC: { usd: 1, change: 0 },
   USDT: { usd: 1, change: 0 },
+  SOL: { usd: 60.01, change: 0 },
+  XRP: { usd: 0.794224, change: 0 },
+  ADA: { usd: 0.129846, change: 0 },
+  LTC: { usd: 36.02, change: 0 },
 };
 let priceTimer = null;
 let sendMethod = "wallet";
@@ -202,15 +206,32 @@ const meta = {
   ETH: ["◆", "Ethereum", "eth"],
   USDC: ["$", "USD Coin", "usdc"],
   USDT: ["₮", "Tether", "usdc"],
+  SOL: ["◎", "Solana", "sol"],
+  XRP: ["✕", "XRP", "xrp"],
+  ADA: ["₳", "Cardano", "ada"],
+  LTC: ["Ł", "Litecoin", "ltc"],
 };
 const receiveAddresses = {
   BTC: ["Bitcoin", "bc1qtndhsmj0p8ka2y4xqtagx0z5vl92vu0mun5kve"],
   ETH: ["Ethereum (ERC20)", "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC"],
   USDT: ["Tether (TRC20)", "TGFgh3tAatcrtJKu86BM7m1DkmufVAUhp9"],
   USDC: ["USD Coin (ERC20)", "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC"],
+  SOL: ["Solana", "2Lvgi824cf87UUDX3ccu3Z9vuUTwQYiyRegv5htN1Us2"],
+  XRP: [
+    "XRP Ledger",
+    "rJwZp7fDLh93vfiXKwUyau66gTDWHXV1TS",
+    "If sending from an exchange or custodial wallet, check whether a destination tag is required. No tag was provided with this address.",
+  ],
+  LTC: ["Litecoin", "ltc1qdwgyjew8czv9qu66w3vqy5cqp8fst5fc7fm500"],
 };
 const options = Object.keys(meta)
   .map((s) => `<option value="${s}">${s} — ${meta[s][1]}</option>`)
+  .join("");
+const adminAssetOptions = Object.keys(meta)
+  .map(
+    (s) =>
+      `<option value="${s}" ${s === "USDC" ? "selected" : ""}>${s} — ${meta[s][1]}</option>`,
+  )
   .join("");
 const brand = `<div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 10v12L16 28.5 5 22V10l11-6.5Z" fill="currentColor" opacity=".22"/><path d="M10 12.4 16 9l6 3.4v7.2L16 23l-6-3.4v-7.2Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M16 9v14M10 12.4l6 3.5 6-3.5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>OnchainVault</div>`;
 
@@ -3591,10 +3612,19 @@ function formatTransactionAmount(value) {
   return amount.startsWith("+") && quantity > 0 ? `+${formatted}` : formatted;
 }
 function assetRows() {
-  return me.assets
+  const assetsBySymbol = new Map(
+    (me.assets || []).map((asset) => [asset.symbol, asset]),
+  );
+  const orderedAssets = [
+    ...Object.keys(meta).map(
+      (symbol) => assetsBySymbol.get(symbol) || { symbol, amount: 0 },
+    ),
+    ...(me.assets || []).filter((asset) => !meta[asset.symbol]),
+  ];
+  return orderedAssets
     .map((asset) => {
       const [icon, name, cls] = meta[asset.symbol] || ["•", asset.symbol, ""];
-      const market = livePrices[asset.symbol];
+      const market = livePrices[asset.symbol] || { usd: 0, change: 0 };
       return `<div class="asset"><div class="asset-left"><span class="token ${cls}">${icon}</span><div><b>${name}</b><div class="small live-price" data-symbol="${asset.symbol}">Current value: ${money(market.usd)} · ${market.change.toFixed(2)}% (24h)</div><div class="asset-balance"><span>Your holdings</span><strong>${formatQuantity(asset.amount)} <small>${asset.symbol}</small></strong></div></div></div><b class="holding-value" data-symbol="${asset.symbol}" data-amount="${asset.amount}">${money(asset.amount * market.usd)}</b></div>`;
     })
     .join("");
@@ -4198,10 +4228,7 @@ function walletModal(type) {
     type === "send"
       ? `<div class="send-methods" role="group" aria-label="Send destination"><button class="send-method active" id="walletMethodButton" onclick="setSendMethod('wallet')">Crypto address</button><button class="send-method" id="bankMethodButton" onclick="setSendMethod('bank')">Bank account</button></div><div class="send-fields" id="walletSendFields"><label class="field" for="address">RECIPIENT WALLET ADDRESS</label><input class="input" id="address" placeholder="0x..." autocomplete="off"></div><div class="send-fields" id="bankSendFields" hidden><div class="bank-transfer-note">Bank transfers are available for USDC only and require review before processing.</div><label class="field" for="bankCountry">COUNTRY</label><input class="input bank-input" id="bankCountry" autocomplete="country-name" placeholder="Country"><label class="field" for="accountName">ACCOUNT HOLDER NAME</label><input class="input bank-input" id="accountName" autocomplete="name" placeholder="Name on the account"><label class="field" for="bankName">BANK NAME</label><input class="input bank-input" id="bankName" autocomplete="organization" placeholder="Bank name"><label class="field" for="accountNumber">ACCOUNT NUMBER / IBAN</label><input class="input bank-input" id="accountNumber" autocomplete="off" placeholder="Account number or IBAN"><label class="field" for="bankCode">SWIFT / BIC OR ROUTING CODE</label><input class="input bank-input" id="bankCode" autocomplete="off" placeholder="Bank identifier code"></div>`
       : "";
-  const receiveOptions =
-    type === "receive"
-      ? `<option value="BTC">BTC — Bitcoin</option><option value="ETH">ETH — Ethereum (ERC20)</option><option value="USDT">USDT — Tether (TRC20)</option><option value="USDC">USDC — USD Coin (ERC20)</option>`
-      : "";
+  const receiveOptions = type === "receive" ? options : "";
   const swapReceiveOptions = Object.keys(meta)
     .map(
       (symbol) =>
@@ -4319,16 +4346,27 @@ function setSendMethod(method) {
     : "Request send";
   document.getElementById("walletModalNote").textContent = bank
     ? "Your USDC remains in your Vault until your bank transfer is reviewed and marked sent."
-    : "Your balance is not deducted until blockchain confirmation.";
+    : "Your balance stays in your Vault until an administrator reviews and approves the send.";
   updateSendButtonState();
 }
 function updateReceiveAddress(symbol) {
   const panel = document.getElementById("receiveAddressPanel");
   const row = document.getElementById("receiveAddressRow");
   const address = receiveAddresses[symbol];
-  if (!panel || !row || !address) return;
+  if (!panel || !row) return;
   panel.hidden = false;
-  row.innerHTML = `<div><strong>${symbol}</strong><span>${address[0]}</span><code>${address[1]}</code></div><button class="copy-address" onclick="copyWalletAddress(this, '${address[1]}')" aria-label="Copy ${symbol} wallet address">Copy</button>`;
+  const note = document.getElementById("walletModalNote");
+  if (!address) {
+    row.innerHTML = `<div><strong>${symbol}</strong><span>Admin-reviewed deposit request</span><p class="small">No wallet address is configured for ${meta[symbol][1]}. Submit a request below; an administrator can review and credit it to your Vault.</p></div>`;
+    if (note)
+      note.textContent =
+        "This request is reviewed by an administrator before the asset is credited. No direct wallet address is configured.";
+    return;
+  }
+  row.innerHTML = `<div><strong>${symbol}</strong><span>${address[0]}</span><code>${address[1]}</code>${address[2] ? `<span class="small">${address[2]}</span>` : ""}</div><button class="copy-address" onclick="copyWalletAddress(this, '${address[1]}')" aria-label="Copy ${symbol} wallet address">Copy</button>`;
+  if (note)
+    note.textContent =
+      "Your request will appear in activity and is credited after it has been reviewed and confirmed.";
 }
 async function copyWalletAddress(button, walletAddress) {
   try {
@@ -4657,7 +4695,7 @@ function editUser(id) {
   const user = users.find((item) => item.id === id);
   document.body.insertAdjacentHTML(
     "beforeend",
-    `<div class="modal-bg" id="modal"><div class="modal"><div class="modal-head"><h2>Manage account</h2><button class="close" onclick="modal.remove()">×</button></div><label class="field">NAME</label><input class="input" id="editName" value="${escapeHtml(user.name)}"><label class="field">USERNAME</label><input class="input" id="editUsername" value="${escapeHtml(user.username)}" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}"><label class="field">EMAIL</label><input class="input" id="editEmail" value="${escapeHtml(user.email)}"><div class="form-row"><div><label class="field">CURRENT PORTFOLIO</label><div class="input" style="color:#bfc6d6">${money(portfolioValue(user.assets, livePrices, user.stakes))}</div></div><div><label class="field">MONTHLY CHANGE (%)</label><input class="input" id="editChange" type="number" value="${user.change}"></div></div><label class="field" for="adminCreditSymbol">ADD FUNDS ASSET</label><select class="input" id="adminCreditSymbol"><option value="USDC">USDC</option><option value="USDT">USDT</option><option value="ETH">ETH</option><option value="BTC">BTC</option></select><label class="field" for="adminCredit">AMOUNT TO ADD (SELECTED ASSET)</label><input class="input" id="adminCredit" type="number" min="0" step="any" placeholder="Enter an amount to add"><label class="field">WITHDRAW FUNDS (USDC)</label><input class="input" id="adminWithdrawal" type="number" min="0" step="0.01" placeholder="Enter an amount to remove"><label class="field">MINIMUM BALANCE TO WITHDRAW (USD)</label><input class="input" id="editWithdrawalLimit" type="number" min="0" step="0.01" value="${user.withdrawalLimit ?? ""}" placeholder="Leave blank to remove limit"><div class="small" style="margin-top:7px">Users cannot withdraw unless their total portfolio reaches this minimum balance. Leave blank or zero to remove it.</div><label class="field">VERIFICATION</label><select class="input" id="editVerified"><option value="true" ${user.verified ? "selected" : ""}>Verified</option><option value="false" ${!user.verified ? "selected" : ""}>Pending</option></select><button class="primary wide" onclick="saveUser('${id}')">Save changes</button><button class="danger wide" onclick="deleteUser('${id}')">Delete account</button></div></div>`,
+    `<div class="modal-bg" id="modal"><div class="modal"><div class="modal-head"><h2>Manage account</h2><button class="close" onclick="modal.remove()">×</button></div><label class="field">NAME</label><input class="input" id="editName" value="${escapeHtml(user.name)}"><label class="field">USERNAME</label><input class="input" id="editUsername" value="${escapeHtml(user.username)}" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}"><label class="field">EMAIL</label><input class="input" id="editEmail" value="${escapeHtml(user.email)}"><div class="form-row"><div><label class="field">CURRENT PORTFOLIO</label><div class="input" style="color:#bfc6d6">${money(portfolioValue(user.assets, livePrices, user.stakes))}</div></div><div><label class="field">MONTHLY CHANGE (%)</label><input class="input" id="editChange" type="number" value="${user.change}"></div></div><label class="field" for="adminCreditSymbol">ADD FUNDS ASSET</label><select class="input" id="adminCreditSymbol">${adminAssetOptions}</select><label class="field" for="adminCredit">AMOUNT TO ADD (SELECTED ASSET)</label><input class="input" id="adminCredit" type="number" min="0" step="any" placeholder="Enter an amount to add"><label class="field">WITHDRAW FUNDS (USDC)</label><input class="input" id="adminWithdrawal" type="number" min="0" step="0.01" placeholder="Enter an amount to remove"><label class="field">MINIMUM BALANCE TO WITHDRAW (USD)</label><input class="input" id="editWithdrawalLimit" type="number" min="0" step="0.01" value="${user.withdrawalLimit ?? ""}" placeholder="Leave blank to remove limit"><div class="small" style="margin-top:7px">Users cannot withdraw unless their total portfolio reaches this minimum balance. Leave blank or zero to remove it.</div><label class="field">VERIFICATION</label><select class="input" id="editVerified"><option value="true" ${user.verified ? "selected" : ""}>Verified</option><option value="false" ${!user.verified ? "selected" : ""}>Pending</option></select><button class="primary wide" onclick="saveUser('${id}')">Save changes</button><button class="danger wide" onclick="deleteUser('${id}')">Delete account</button></div></div>`,
   );
 }
 async function openCreditCorrection(userId) {
