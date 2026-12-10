@@ -3802,6 +3802,7 @@ function startTimeRefresh() {
   if (!timeTimer) timeTimer = setInterval(refreshTimeLabels, 30_000);
 }
 let timeTimer = null;
+let aiRewardTimer = null;
 function timeGreeting() {
   const hour = new Date().getHours();
   if (hour < 12) return "Good morning";
@@ -3846,38 +3847,37 @@ function paperTradeRowMarkup(transaction) {
   const active = transaction.status === "active";
   const nextRewardAt = Date.parse(transaction.nextRewardAt || "");
   const intervalsPaid = Number(transaction.rewardIntervalsPaid || 0);
+  const nextAt = Number.isFinite(nextRewardAt) ? nextRewardAt : 0;
   const progress = active
-    ? Math.max(0, Math.min(100, (intervalsPaid / 3) * 100))
+    ? Math.max(0, Math.min(100, 100 - ((nextAt - Date.now()) / (8 * 60 * 60 * 1000)) * 100))
     : 100;
-  const nextRewardCopy = active
-    ? `<span class="ai-reward-countdown" data-next-reward="${Number.isFinite(nextRewardAt) ? nextRewardAt : ""}">Next 4% reward in …</span>`
-    : "Reward cycle complete";
   const paid = Number(transaction.rewardPaidUsd || 0);
   const target = Number(transaction.notionalUsd || 0) * 0.12;
   const createdAt = transaction.createdAt
     ? new Date(transaction.createdAt).toLocaleString()
     : "";
   const startedAt = Date.parse(transaction.startedAt || "");
-  return `<div class="paper-history-row ai-reward-row" data-reward-start="${Number.isFinite(startedAt) ? startedAt : ""}" data-reward-next="${Number.isFinite(nextRewardAt) ? nextRewardAt : ""}" data-reward-active="${active}"><div class="ai-order-main"><strong class="${transaction.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">AI ${side} · ${escapeHtml(transaction.pair || "")}</strong><span>${formatAssetAmount(amount)} ${escapeHtml(transaction.base || "")} @ ${formatAssetAmount(transaction.price || 0)} ${escapeHtml(transaction.quote || "")} · ${createdAt}</span><div class="ai-reward-progress" role="progressbar" aria-label="Demo reward progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.toFixed(0)}"><span data-ai-reward-progress style="width:${progress.toFixed(2)}%"></span></div><span class="ai-reward-status">${nextRewardCopy}</span></div><div class="paper-order-history-value"><strong>${money(transaction.notionalUsd || 0)}</strong><span>Fee ${money(transaction.feeUsd || 0)}</span><span>${intervalsPaid}/3 rewards · ${money(paid)} / ${money(target)}</span><span>${active ? "Active" : "Complete"}</span></div></div>`;
+  const closeDetails = transaction.status === "closed"
+    ? `<span>Closed early · fee ${money(transaction.closePenaltyUsd || 0)} · ${money(transaction.rewardsForfeited || 0)} future rewards forfeited</span>`
+    : "";
+  const closeButton = active
+    ? `<button class="ai-close-order" type="button" onclick="closeAiTrade('${escapeHtml(transaction.id)}')">Close order</button>`
+    : "";
+  return `<div class="paper-history-row ai-reward-row" data-reward-start="${Number.isFinite(startedAt) ? startedAt : ""}" data-reward-next="${nextAt}" data-reward-active="${active}"><div class="ai-order-main"><strong class="${transaction.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">AI ${side} · ${escapeHtml(transaction.pair || "")}</strong><span>${formatAssetAmount(amount)} ${escapeHtml(transaction.base || "")} @ ${formatAssetAmount(transaction.price || 0)} ${escapeHtml(transaction.quote || "")} · ${createdAt}</span><div class="ai-reward-progress" role="progressbar" aria-label="Time until next reward" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.toFixed(0)}"><span data-ai-reward-progress style="width:${progress.toFixed(2)}%"></span></div><span class="ai-reward-status"><span class="ai-reward-countdown">${active ? "Next reward in …" : "Reward cycle complete"}</span><span>${intervalsPaid}/3 rewards credited</span></span>${closeDetails}</div><div class="paper-order-history-value"><strong>${money(transaction.notionalUsd || 0)}</strong><span>Fee ${money(transaction.feeUsd || 0)}</span><span>${money(paid)} credited / ${money(target)} max</span>${closeButton}</div></div>`;
 }
 function refreshAiRewardProgress() {
   const now = Date.now();
   document.querySelectorAll(".ai-reward-row[data-reward-active='true']").forEach((row) => {
-    const startedAt = Number(row.dataset.rewardStart);
     const nextAt = Number(row.dataset.rewardNext);
-    if (!Number.isFinite(startedAt) || !Number.isFinite(nextAt)) return;
-    const intervalStart = nextAt - 8 * 60 * 60 * 1000;
-    const progress = Math.max(
-      0,
-      Math.min(100, ((now - intervalStart) / (8 * 60 * 60 * 1000)) * 100),
-    );
+    if (!Number.isFinite(nextAt) || nextAt <= 0) return;
+    const remaining = Math.max(0, nextAt - now);
+    const progress = Math.max(0, Math.min(100, 100 - (remaining / (8 * 60 * 60 * 1000)) * 100));
     const fill = row.querySelector("[data-ai-reward-progress]");
     const bar = row.querySelector(".ai-reward-progress");
     const countdown = row.querySelector(".ai-reward-countdown");
     if (fill) fill.style.width = `${progress.toFixed(2)}%`;
     if (bar) bar.setAttribute("aria-valuenow", progress.toFixed(0));
     if (countdown) {
-      const remaining = Math.max(0, nextAt - now);
       const hours = Math.floor(remaining / (60 * 60 * 1000));
       const minutes = Math.floor((remaining % (60 * 60 * 1000)) / (60 * 1000));
       const seconds = Math.floor((remaining % (60 * 1000)) / 1000);
@@ -3887,16 +3887,78 @@ function refreshAiRewardProgress() {
     }
   });
 }
+function aiTradeOrdersMarkup(trades, emptyMessage) {
+  return trades.length
+    ? trades.map(paperTradeRowMarkup).join("")
+    : `<p class="earn-empty-state">${emptyMessage}</p>`;
+}
+function showAiTradeOrders() {
+  const activeOrders = (me?.earnTrades || []).filter(
+    (trade) => trade.status === "active",
+  );
+  if (activeOrders.length <= 3) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-bg ai-orders-modal-bg";
+  backdrop.innerHTML = `<section class="modal ai-orders-modal" role="dialog" aria-modal="true" aria-labelledby="aiOrdersTitle"><div class="modal-head"><div><div class="eyebrow">Earn · Spot</div><h2 id="aiOrdersTitle">Ongoing AI orders</h2></div><button class="close" type="button" aria-label="Close active orders" data-close-ai-orders>×</button></div><p class="ai-orders-modal-copy">${activeOrders.length} active orders · rewards already credited are retained if you close an order early.</p><div class="ai-orders-modal-list">${aiTradeOrdersMarkup(activeOrders, "No ongoing orders.")}</div></section>`;
+  const close = () => {
+    document.removeEventListener("keydown", onKeyDown);
+    backdrop.remove();
+  };
+  const onKeyDown = (event) => {
+    if (event.key === "Escape") close();
+  };
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-ai-orders]"))
+      close();
+  });
+  document.addEventListener("keydown", onKeyDown);
+  document.body.append(backdrop);
+  refreshAiRewardProgress();
+  backdrop.querySelector("[data-close-ai-orders]")?.focus();
+}
+async function closeAiTrade(tradeId) {
+  const trade = (me?.earnTrades || []).find(
+    (entry) => entry.id === tradeId && entry.status === "active",
+  );
+  if (!trade) return;
+  const closeFee = Number((Number(trade.notionalUsd) * 0.02).toFixed(2));
+  const confirmed = await inAppDialog({
+    title: "Close AI order early?",
+    message: `This closes ${trade.pair} immediately. Your ${money(trade.rewardPaidUsd || 0)} already credited rewards remain in your account; future rewards are forfeited. A 2% early-close fee (${money(closeFee)}) will be deducted from your available account assets.`,
+    confirmLabel: "Close order",
+    cancelLabel: "Keep order",
+  });
+  if (!confirmed) return;
+  try {
+    const result = await api(`/api/earn/trades/${encodeURIComponent(tradeId)}/close`, {
+      method: "POST",
+    });
+    me = result.user;
+    document.querySelector(".ai-orders-modal-bg [data-close-ai-orders]")?.click();
+    await earn();
+    showNotice(
+      `The order was closed. ${money(result.closedTrade.closePenaltyUsd)} early-close fee deducted; previously credited rewards remain in your account.`,
+      "Order closed",
+    );
+  } catch (error) {
+    showNotice(error.message, "Order could not be closed");
+  }
+}
 function paperTradingMarkup() {
   const portfolioBalance = portfolioValue(me?.assets, livePrices, me?.stakes);
-  const orders = (me?.earnTrades || [])
-    .map(paperTradeRowMarkup)
-    .join("");
+  const activeOrders = (me?.earnTrades || []).filter(
+    (trade) => trade.status === "active",
+  );
+  const recentOrders = activeOrders.slice(0, 3);
+  const orders = aiTradeOrdersMarkup(recentOrders, "No ongoing AI orders.");
+  const moreOrdersButton = activeOrders.length > 3
+    ? `<button class="outline ai-view-more" type="button" onclick="showAiTradeOrders()">View all ${activeOrders.length} active orders</button>`
+    : "";
   const pairs = PAPER_TRADING_PAIRS.map(
     (pair) => `<option value="${pair}">${pair}</option>`,
   ).join("");
   const marketReady = paperMarketDataFresh && hasLiveMarketPrices();
-  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>Place AI Buy and AI Sell orders at current market quotes. Account balances update at the fill price, and orders are tracked here.</p></div><div class="earn-section-value"><span>Total Vault value</span><strong>${money(portfolioBalance)}</strong></div></div><div class="ai-reward-disclosure"><strong>In-app demo reward program</strong><span>Rewards are generated in-app, not by an external exchange: 4% every 8 hours, up to 12% of each order, credited in USDC.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Recent orders</h3></div><span class="paper-local-tag">${(me?.earnTrades || []).length} ORDERS</span></div>${orders || '<p class="earn-empty-state">Your AI orders will appear here and in Activity.</p>'}</div></section>`;
+  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>Place AI Buy and AI Sell orders at current market quotes. Account balances update at the fill price, and orders are tracked here.</p></div><div class="earn-section-value"><span>Total Vault value</span><strong>${money(portfolioBalance)}</strong></div></div><div class="ai-reward-disclosure"><strong>In-app demo reward program</strong><span>Rewards are generated in-app, not by an external exchange: 4% every 8 hours, up to 12% of each order, credited in USDC.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Ongoing orders</h3></div><span class="paper-local-tag">${activeOrders.length} ACTIVE</span></div>${orders}${moreOrdersButton}</div></section>`;
 }
 function renderPaperTrading() {
   const panel = document.getElementById("paperTradingPanel");
@@ -3904,6 +3966,7 @@ function renderPaperTrading() {
   panel.innerHTML = paperTradingMarkup();
   updatePaperOrderPreview();
   refreshAiRewardProgress();
+  if (!aiRewardTimer) aiRewardTimer = setInterval(refreshAiRewardProgress, 1000);
 }
 function updatePaperOrderPreview() {
   const pair = document.getElementById("paperPair")?.value;

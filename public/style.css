@@ -2066,6 +2066,34 @@ nav {
 .ai-reward-progress > span { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7769e7, #8ff0ba); transition: width 350ms linear; }
 .ai-reward-status { color: #bfb4ff !important; font-variant-numeric: tabular-nums; }
 .paper-order-history-value { text-align: right; white-space: nowrap; }
+.paper-order-history-value .ai-close-order { margin-top: 7px; }
+.ai-close-order {
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid #79505a;
+  border-radius: 9px;
+  color: #ffc0c6;
+  background: #2b1d23;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ai-close-order:hover { border-color: #b95b68; background: #39232b; }
+.ai-view-more { display: block; width: 100%; margin-top: 12px; }
+.ai-orders-modal-bg { z-index: 1100; }
+.ai-orders-modal {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  width: min(940px, 100%);
+  max-height: min(88dvh, 880px);
+  padding: 0;
+  overflow: hidden;
+}
+.ai-orders-modal > .modal-head { padding: 20px 24px; border-bottom: 1px solid #30384a; }
+.ai-orders-modal > .modal-head .eyebrow { margin-bottom: 5px; }
+.ai-orders-modal-copy { margin: 0; padding: 14px 24px; color: var(--muted); font-size: 12px; }
+.ai-orders-modal-list { min-height: 0; padding: 0 24px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.ai-orders-modal .paper-history-row:first-child { border-top: 0; }
 .paper-order-buy { color: #9af0bb; }
 .paper-order-sell { color: #ffb2b7; }
 .paper-history-profit { color: #9af0bb; white-space: nowrap; }
@@ -2087,6 +2115,11 @@ nav {
   .paper-market-strip { align-items: flex-start; flex-wrap: wrap; }
   .paper-history-row { align-items: stretch; flex-direction: column; gap: 8px; }
   .paper-order-history-value { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; text-align: left; white-space: normal; }
+  .paper-order-history-value .ai-close-order { grid-column: 1 / -1; width: 100%; }
+  .ai-orders-modal { max-height: calc(100dvh - 24px); }
+  .ai-orders-modal > .modal-head { padding: 16px; }
+  .ai-orders-modal-copy { padding: 12px 16px; }
+  .ai-orders-modal-list { padding: 0 16px 14px; }
 }
 @media (max-width: 360px) {
   .paper-trading-section { padding: 13px; }
