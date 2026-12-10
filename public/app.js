@@ -3741,9 +3741,7 @@ function transactionRows(all = false) {
           ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
           : formatTransactionAmount(tx.amount);
 
-        const state = tx.earlyCloseFee
-          ? '<span class="status off">Early close fee</span>'
-          : tx.demoReward
+        const state = tx.demoReward
             ? '<span class="status in-app">Demo reward</span>'
           : tx.simulated
           ? '<span class="status in-app">In-app</span>'
