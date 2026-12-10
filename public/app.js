@@ -3703,11 +3703,17 @@ async function refreshAccount() {
   try {
     const previousIds = new Set((me?.transactions || []).map((tx) => tx.id));
     const freshUser = await api("/api/me");
+    const newTransaction = (freshUser.transactions || []).some(
+      (tx) => !previousIds.has(tx.id),
+    );
     const newStakeReward = (freshUser.transactions || []).some(
       (tx) => tx.title?.endsWith("staking reward") && !previousIds.has(tx.id),
     );
     me = freshUser;
-    if (newStakeReward && ["dashboard", "earn", "activity"].includes(activeRoute))
+    if (
+      (newTransaction || newStakeReward) &&
+      ["dashboard", "earn", "activity"].includes(activeRoute)
+    )
       ({ dashboard, earn, activity })[activeRoute]();
   } catch {
     // Keep the current screen available if an account refresh fails.
@@ -3729,10 +3735,13 @@ function transactionRows(all = false) {
           tx.status === "pending" && tx.asset && livePrices[tx.asset]
             ? money(Math.abs(amountValue) * livePrices[tx.asset].usd)
             : tx.value;
-        const displayAmount = formatTransactionAmount(tx.amount);
+        const displayAmount = tx.simulated
+          ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
+          : formatTransactionAmount(tx.amount);
 
-        const state =
-          tx.status === "pending"
+        const state = tx.simulated
+          ? '<span class="status simulated">Simulated</span>'
+          : tx.status === "pending"
             ? '<span class="status off">Pending</span>'
             : tx.status === "cancelled"
               ? '<span class="status off">Cancelled</span>'
@@ -3825,142 +3834,40 @@ const PAPER_TRADING_PAIRS = [
   "LTC/BTC",
   "USDT/USDC",
 ];
-const PAPER_TRADING_FEE_RATE = 0.001;
-function paperTradingStorageKey() {
-  const account = me?.id || me?.email || me?.username || "account";
-  return `vf_paper_trading_v2_${String(account).toLowerCase()}`;
-}
-function createPaperTradingState() {
-  const accountBalance = Number(me?.balance);
-  const initialEquityUsd = Number(
-    Math.max(
-      0,
-      Number.isFinite(accountBalance)
-        ? accountBalance
-        : portfolioValue(me?.assets, livePrices, me?.stakes),
-    ).toFixed(2),
+function paperTradeRowMarkup(transaction) {
+  const trade = transaction.trade || {};
+  const side = trade.side === "buy" ? "Buy" : "Sell";
+  const amount = Math.abs(
+    Number(String(transaction.amount || "0").replace(/[^0-9.-]/g, "")),
   );
-  const balances = Object.fromEntries(
-    Object.keys(meta).map((symbol) => [symbol, 0]),
-  );
-  balances.USDC = initialEquityUsd;
-  const state = {
-    version: 2,
-    initializedAt: new Date().toISOString(),
-    initialEquityUsd,
-    realizedPnlUsd: 0,
-    balances,
-    costBasisUsd: { USDC: initialEquityUsd },
-    orders: [],
-  };
-  savePaperTradingState(state);
-  return state;
+  return `<div class="paper-history-row"><div><strong class="${trade.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">Simulated AI ${side} · ${escapeHtml(trade.pair || "")}</strong><span>${formatAssetAmount(amount)} ${escapeHtml(trade.base || transaction.asset)} @ ${formatAssetAmount(trade.price || 0)} ${escapeHtml(trade.quote || "")} · ${transaction.createdAt ? new Date(transaction.createdAt).toLocaleString() : ""}</span></div><div class="paper-order-history-value"><strong>${escapeHtml(transaction.value || money(trade.notionalUsd || 0))}</strong><span>Fee ${money(trade.feeUsd || 0)} · Reflected in app balance</span></div></div>`;
 }
-function loadPaperTradingState() {
-  const stored = localStorage.getItem(paperTradingStorageKey());
-  if (!stored) return createPaperTradingState();
-  const state = JSON.parse(stored);
-  if (
-    !state ||
-    state.version !== 2 ||
-    !Number.isFinite(state.initialEquityUsd) ||
-    !Number.isFinite(state.realizedPnlUsd) ||
-    !state.balances ||
-    !Object.keys(meta).every(
-      (symbol) =>
-        Number.isFinite(state.balances[symbol]) &&
-        state.balances[symbol] >= 0,
-    ) ||
-    !state.costBasisUsd ||
-    !Array.isArray(state.orders)
-  ) {
-    throw new Error("Saved paper-trading account is invalid.");
-  }
-  if (
-    !state.initializedAt ||
-    !Number.isFinite(Date.parse(state.initializedAt)) ||
-    !Object.keys(meta).every(
-      (symbol) =>
-        state.costBasisUsd[symbol] === undefined ||
-        (Number.isFinite(state.costBasisUsd[symbol]) &&
-          state.costBasisUsd[symbol] >= 0),
-    ) ||
-    state.orders.length > 100 ||
-    !state.orders.every(
-      (order) =>
-        order &&
-        ["buy", "sell"].includes(order.side) &&
-        PAPER_TRADING_PAIRS.includes(order.pair) &&
-        order.base === order.pair.split("/")[0] &&
-        order.quote === order.pair.split("/")[1] &&
-        Number.isFinite(order.baseQuantity) &&
-        order.baseQuantity > 0 &&
-        Number.isFinite(order.quoteQuantity) &&
-        order.quoteQuantity > 0 &&
-        Number.isFinite(order.price) &&
-        order.price > 0 &&
-        Number.isFinite(order.notionalUsd) &&
-        order.notionalUsd > 0 &&
-        Number.isFinite(order.feeUsd) &&
-        Number.isFinite(order.realizedPnlUsd) &&
-        Number.isFinite(Date.parse(order.executedAt)),
-    )
-  ) {
-    throw new Error("Saved paper-trading account is invalid.");
-  }
-  return state;
-}
-function savePaperTradingState(state) {
-  localStorage.setItem(paperTradingStorageKey(), JSON.stringify(state));
-}
-function roundPaperAsset(value) {
-  return Math.max(0, Number(value.toFixed(8)));
-}
-function paperTradingEquity(state) {
-  return Object.entries(state.balances).reduce(
-    (total, [symbol, amount]) =>
-      total + amount * Number(livePrices[symbol]?.usd || 0),
-    0,
-  );
-}
-function paperOrderRowMarkup(order) {
-  return `<div class="paper-history-row"><div><strong class="${order.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">${escapeHtml(order.side.toUpperCase())} ${escapeHtml(order.pair)}</strong><span>${formatAssetAmount(order.baseQuantity)} ${escapeHtml(order.base)} @ ${formatAssetAmount(order.price)} ${escapeHtml(order.quote)} · ${new Date(order.executedAt).toLocaleString()}</span></div><div class="paper-order-history-value"><strong>${money(order.notionalUsd)}</strong><span>Fee ${money(order.feeUsd)}${order.side === "sell" ? ` · Realized ${money(order.realizedPnlUsd)}` : ""}</span></div></div>`;
-}
-function paperTradingMarkup(state, errorMessage = "") {
-  if (errorMessage) {
-    return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Paper trading · local only</div><h2>Spot trading simulator</h2><p>Paper-trading data could not be loaded: ${escapeHtml(errorMessage)}</p></div></div></section>`;
-  }
-  const equity = paperTradingEquity(state);
-  const pnl = equity - state.initialEquityUsd;
-  const unrealizedPnl = pnl - state.realizedPnlUsd;
-  const positions = Object.entries(state.balances)
-    .filter(([, amount]) => amount > 0.00000001)
-    .map(([symbol, amount]) => {
-      const marketValue = amount * Number(livePrices[symbol]?.usd || 0);
-      const costBasis = Number(state.costBasisUsd[symbol] || 0);
-      const positionPnl = marketValue - costBasis;
-      const [icon, name, cls] = meta[symbol];
-      return `<div class="paper-position-row"><div class="paper-position-asset"><span class="token ${cls}">${icon}</span><div><strong>${symbol}</strong><span>${name}</span></div></div><div><strong>${formatAssetAmount(amount)} ${symbol}</strong><span>${money(marketValue)}</span></div><div class="${positionPnl >= 0 ? "paper-history-profit" : "paper-history-loss"}"><strong>${positionPnl >= 0 ? "+" : ""}${money(positionPnl)}</strong><span>Position P&amp;L</span></div></div>`;
+function paperTradingMarkup() {
+  const portfolioBalance = Number(me?.balance || 0);
+  const positions = (me?.assets || [])
+    .filter((asset) => Number(asset.amount) > 0)
+    .map((asset) => {
+      const [icon, name, cls] = meta[asset.symbol] || ["•", asset.symbol, ""];
+      const amount = Number(asset.amount);
+      const value = amount * Number(livePrices[asset.symbol]?.usd || 0);
+      return `<div class="paper-position-row"><div class="paper-position-asset"><span class="token ${cls}">${icon}</span><div><strong>${escapeHtml(asset.symbol)}</strong><span>${escapeHtml(name)}</span></div></div><div><strong>${formatAssetAmount(amount)} ${escapeHtml(asset.symbol)}</strong><span>${money(value)}</span></div><div><strong>Available</strong><span>Not staked</span></div></div>`;
     })
     .join("");
-  const orders = state.orders.map(paperOrderRowMarkup).join("");
+  const orders = (me?.transactions || [])
+    .filter((transaction) => transaction.simulated && transaction.trade)
+    .map(paperTradeRowMarkup)
+    .join("");
   const pairs = PAPER_TRADING_PAIRS.map(
     (pair) => `<option value="${pair}">${pair}</option>`,
   ).join("");
   const marketReady = paperMarketDataFresh && hasLiveMarketPrices();
-  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Paper trading · local only</div><h2>Spot trading simulator</h2><p>Practice market-priced spot orders across ${PAPER_TRADING_PAIRS.length} pairs. Your virtual account starts with a snapshot of your Vault value; simulated fills, holdings, and P&amp;L never affect real funds or account activity.</p></div><div class="earn-section-value"><span>Virtual account equity</span><strong>${money(equity)}</strong><span class="${pnl >= 0 ? "paper-history-profit" : "paper-history-loss"}">${pnl >= 0 ? "+" : ""}${money(pnl)} total P&amp;L</span><span class="paper-pnl-breakdown">Realized ${state.realizedPnlUsd >= 0 ? "+" : ""}${money(state.realizedPnlUsd)} · Unrealized ${unrealizedPnl >= 0 ? "+" : ""}${money(unrealizedPnl)}</span></div></div><div class="paper-disclaimer" role="note"><span class="paper-disclaimer-icon" aria-hidden="true">ⓘ</span><span><strong>Simulation only.</strong> Starting value is a one-time snapshot of your Vault balance represented as virtual USDC. Orders use displayed market prices and a 0.10% simulated fee. “AI Buy” and “AI Sell” are simulated order buttons, not AI recommendations. Market data can be delayed; this is not connected to an exchange and does not generate guaranteed returns.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span><span>Initial snapshot ${new Date(state.initializedAt).toLocaleString()}</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Virtual portfolio</div><h3>Balances &amp; positions</h3></div><span class="paper-local-tag">NO REAL FUNDS RESERVED</span></div>${positions || '<p class="earn-empty-state">No virtual holdings yet. Buy a base asset to open a paper position.</p>'}</div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Simulator activity</div><h3>Order history</h3></div><span class="paper-local-tag">PAPER ORDERS ONLY</span></div>${orders || '<p class="earn-empty-state">Your simulated spot orders will appear here.</p>'}</div></section>`;
+  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Simulated trading · account balance</div><h2>Spot trading simulator</h2><p>AI Buy and AI Sell use your available in-app asset balances at current market quotes. Simulated fills update your account holdings and Activity, but no external exchange order is placed.</p></div><div class="earn-section-value"><span>Current account balance</span><strong>${money(portfolioBalance)}</strong><span class="paper-pnl-breakdown">Available spot assets only · staked assets excluded</span></div></div><div class="paper-disclaimer" role="note"><span class="paper-disclaimer-icon" aria-hidden="true">ⓘ</span><span><strong>Simulated orders.</strong> Orders change your in-app asset balances at current market prices and charge a 0.10% simulated fee. They appear in Activity marked simulated. This is not connected to an exchange; no real external trade or guaranteed profit occurs.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span><span>Available account value ${money(portfolioValue(me?.assets, livePrices, []))}</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Account assets</div><h3>Available trading balance</h3></div><span class="paper-local-tag">APP ACCOUNT BALANCES</span></div>${positions || '<p class="earn-empty-state">No assets are currently available to trade.</p>'}</div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Recent simulated orders</h3></div><span class="paper-local-tag">SIMULATED</span></div>${orders || '<p class="earn-empty-state">Your simulated trading orders will appear here and in Activity.</p>'}</div></section>`;
 }
 function renderPaperTrading() {
   const panel = document.getElementById("paperTradingPanel");
   if (!panel || activeRoute !== "earn") return;
-  try {
-    const state = loadPaperTradingState();
-    panel.innerHTML = paperTradingMarkup(state);
-    updatePaperOrderPreview();
-  } catch (error) {
-    console.error("Could not load paper-trading simulator:", error);
-    panel.innerHTML = paperTradingMarkup(null, error.message);
-  }
+  panel.innerHTML = paperTradingMarkup();
+  updatePaperOrderPreview();
 }
 function updatePaperOrderPreview() {
   const pair = document.getElementById("paperPair")?.value;
@@ -3978,116 +3885,49 @@ function updatePaperOrderPreview() {
     return;
   }
   amountInput.disabled = false;
-  const price = baseUsd / quoteUsd;
-  try {
-    const state = loadPaperTradingState();
-    const buyCapacity =
-      Math.max(0, Number(state.balances[quote] || 0) * quoteUsd) /
-      (1 + PAPER_TRADING_FEE_RATE);
-    const sellCapacity =
-      Number(state.balances[base] || 0) * baseUsd;
-    quoteNode.textContent = `1 ${base} = ${formatAssetAmount(price)} ${quote}`;
-    capacityNode.textContent = `Buy available: ${money(buyCapacity)} · Sell available: ${money(sellCapacity)}`;
-  } catch (error) {
-    console.error("Could not load paper-trading balances:", error);
-    quoteNode.textContent = "Paper account unavailable.";
-    capacityNode.textContent = error.message;
-    amountInput.disabled = true;
-  }
+  const buyCapacity = Math.floor(
+    (Number(me?.assets?.find((asset) => asset.symbol === quote)?.amount || 0) *
+      quoteUsd / 1.001) *
+      100,
+  ) / 100;
+  const sellCapacity = Math.floor(
+    Number(me?.assets?.find((asset) => asset.symbol === base)?.amount || 0) *
+      baseUsd *
+      100,
+  ) / 100;
+  quoteNode.textContent = `1 ${base} = ${formatAssetAmount(baseUsd / quoteUsd)} ${quote}`;
+  capacityNode.textContent = `Buy available: ${money(buyCapacity)} · Sell available: ${money(sellCapacity)}`;
 }
-function executePaperOrder(side) {
+async function executePaperOrder(side) {
+  const pair = document.getElementById("paperPair")?.value;
+  const notionalUsd =
+    Math.round(Number(document.getElementById("paperAmount")?.value) * 100) /
+    100;
+  if (!["buy", "sell"].includes(side) || !PAPER_TRADING_PAIRS.includes(pair)) {
+    showNotice("Choose a supported trading pair and order side.", "Invalid order");
+    return;
+  }
+  if (!paperMarketDataFresh || !hasLiveMarketPrices()) {
+    showNotice("Current market prices are required before placing an order.", "Market data unavailable");
+    return;
+  }
+  if (!Number.isFinite(notionalUsd) || notionalUsd < 0.01) {
+    showNotice("Enter an order size of at least $0.01.", "Invalid order size");
+    return;
+  }
   try {
-    const state = loadPaperTradingState();
-    const pair = document.getElementById("paperPair")?.value;
-    const notionalUsd =
-      Math.round(Number(document.getElementById("paperAmount")?.value) * 100) /
-      100;
-    if (!["buy", "sell"].includes(side)) {
-      showNotice("Choose a supported paper order side.", "Invalid order");
-      return;
-    }
-    if (!PAPER_TRADING_PAIRS.includes(pair)) {
-      showNotice("Choose a supported spot pair.", "Invalid pair");
-      return;
-    }
-    if (!paperMarketDataFresh || !hasLiveMarketPrices()) {
-      showNotice("Current market prices are required before placing a paper order.", "Market data unavailable");
-      return;
-    }
-    if (!Number.isFinite(notionalUsd) || notionalUsd < 0.01) {
-      showNotice("Enter an order size of at least $0.01.", "Invalid order size");
-      return;
-    }
-    const [base, quote] = pair.split("/");
-    const baseUsd = Number(livePrices[base]?.usd || 0);
-    const quoteUsd = Number(livePrices[quote]?.usd || 0);
-    const pairPrice = baseUsd / quoteUsd;
-    if (![baseUsd, quoteUsd, pairPrice].every((price) => Number.isFinite(price) && price > 0)) {
-      showNotice("A valid market price is not available for this pair.", "Quote unavailable");
-      return;
-    }
-    const baseQuantity = notionalUsd / baseUsd;
-    const quoteQuantity = notionalUsd / quoteUsd;
-    const feeUsd = notionalUsd * PAPER_TRADING_FEE_RATE;
-    let realizedPnlUsd = 0;
-    if (side === "buy") {
-      const quoteCost = (notionalUsd + feeUsd) / quoteUsd;
-      const quoteBalance = Number(state.balances[quote] || 0);
-      if (quoteCost > quoteBalance + 0.000000005) {
-        showNotice(`Insufficient virtual ${quote} to buy ${base}.`, "Insufficient paper balance");
-        return;
-      }
-      state.balances[quote] = roundPaperAsset(
-        quoteBalance - quoteCost,
-      );
-      const quoteBasis = Number(state.costBasisUsd[quote] || 0);
-      const quoteBasisSpent =
-        quoteBalance > 0 ? quoteBasis * (quoteCost / quoteBalance) : 0;
-      state.costBasisUsd[quote] = Math.max(0, quoteBasis - quoteBasisSpent);
-      state.balances[base] = roundPaperAsset(
-        Number(state.balances[base] || 0) + baseQuantity,
-      );
-      state.costBasisUsd[base] =
-        Number(state.costBasisUsd[base] || 0) + notionalUsd + feeUsd;
-    } else {
-      const baseBalance = Number(state.balances[base] || 0);
-      if (baseQuantity > baseBalance) {
-        showNotice(`Insufficient virtual ${base} to sell.`, "Insufficient paper position");
-        return;
-      }
-      const costBasis = Number(state.costBasisUsd[base] || 0);
-      const soldCostBasis = costBasis * (baseQuantity / baseBalance);
-      const quoteProceeds = (notionalUsd - feeUsd) / quoteUsd;
-      state.balances[base] = roundPaperAsset(baseBalance - baseQuantity);
-      state.balances[quote] = roundPaperAsset(
-        Number(state.balances[quote] || 0) + quoteProceeds,
-      );
-      state.costBasisUsd[base] = Math.max(0, costBasis - soldCostBasis);
-      state.costBasisUsd[quote] =
-        Number(state.costBasisUsd[quote] || 0) + notionalUsd - feeUsd;
-      realizedPnlUsd = notionalUsd - feeUsd - soldCostBasis;
-      state.realizedPnlUsd += realizedPnlUsd;
-    }
-    state.orders.unshift({
-      id: `paper-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      pair,
-      base,
-      quote,
-      side,
-      baseQuantity: roundPaperAsset(baseQuantity),
-      quoteQuantity: roundPaperAsset(quoteQuantity),
-      price: pairPrice,
-      notionalUsd,
-      feeUsd,
-      realizedPnlUsd,
-      executedAt: new Date().toISOString(),
+    const result = await api("/api/earn/trades", {
+      method: "POST",
+      body: JSON.stringify({ pair, side, notionalUsd }),
     });
-    state.orders = state.orders.slice(0, 100);
-    savePaperTradingState(state);
-    renderPaperTrading();
+    me = result.user;
+    await earn();
+    showNotice(
+      `Simulated ${side === "buy" ? "buy" : "sell"} recorded at the current market quote. Your in-app asset balances and Activity were updated; no external order was placed.`,
+      "Paper trade recorded",
+    );
   } catch (error) {
-    console.error("Could not execute paper-trading order:", error);
-    showNotice(error.message, "Paper trading unavailable");
+    showNotice(error.message, "Trade could not be completed");
   }
 }
 async function earn() {
@@ -4178,10 +4018,10 @@ async function earn() {
   const reliefSection = `<section class="earn-section"><div class="earn-section-heading"><div><div class="eyebrow">Application-based opportunity</div><h2>Crypto-relief bonus</h2><p>Tell us about your crypto experience and how support could help. Every application is reviewed individually.</p></div></div><div class="card" style="padding:22px;max-width:760px">${reliefStatus}<p class="small" style="margin-top:14px">Never share a password, private key, recovery phrase, or wallet seed.</p></div></section>`;
   let paperSection;
   try {
-    paperSection = paperTradingMarkup(loadPaperTradingState());
+    paperSection = paperTradingMarkup();
   } catch (error) {
     console.error("Could not load paper-trading simulator:", error);
-    paperSection = paperTradingMarkup(null, error.message);
+    paperSection = `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Simulated trading · account balance</div><h2>Spot trading simulator</h2><p>${escapeHtml(error.message)}</p></div></div></section>`;
   }
   shell(
     `<header class="topbar"><div><h1>Earn</h1><p>Put your assets to work and build your Vault.</p></div><div class="profile"><div class="avatar">✦</div>Earn</div></header><section class="card earn-summary" data-earn-gate="${eligible}"><div><div class="balance-label">Total Vault value</div><div class="balance" id="earnBalance">${money(balance)}</div><div class="earn-status ${eligible ? "eligible" : "locked"}">${eligible ? "Available to stake" : "Locked · $2,000 minimum balance"}</div></div></section><section class="earn-welcome"><div><div class="eyebrow">Earn opportunities</div><h2>Make more of your assets.</h2><p>Choose an earning path below. Your opportunities stay together in this dashboard.</p></div><span class="earn-spark">✦</span></section><div id="paperTradingPanel">${paperSection}</div>${stakingSection}${reliefSection}${gameSection}${referralSection}`,
@@ -4526,17 +4366,8 @@ async function flipPuzzleTile(index) {
   }
 }
 function activity() {
-  let paperActivity;
-  try {
-    const stored = localStorage.getItem(paperTradingStorageKey());
-    const orders = stored ? loadPaperTradingState().orders : [];
-    paperActivity = `<section class="card paper-activity-card"><div class="paper-ledger-heading"><div><div class="eyebrow">Separate simulator ledger</div><h3>Paper trading activity</h3></div><span class="paper-local-tag">SIMULATED · NOT ACCOUNT CREDITS</span></div><p class="paper-activity-note">These simulated orders and realized P&amp;L are separate from your real balance and transaction history.</p>${orders.map(paperOrderRowMarkup).join("") || '<p class="small">No simulated orders yet. Paper-trading orders will appear here when placed.</p>'}</section>`;
-  } catch (error) {
-    console.error("Could not load paper-trading activity:", error);
-    paperActivity = `<section class="card paper-activity-card"><div class="paper-ledger-heading"><div><div class="eyebrow">Separate simulator ledger</div><h3>Paper trading activity</h3></div><span class="paper-local-tag">SIMULATED · NOT ACCOUNT CREDITS</span></div><p class="error">${escapeHtml(error.message)}</p></section>`;
-  }
   shell(
-    `<header class="topbar"><div><h1>Account activity</h1><p>Your activity will appear here.</p></div><button class="primary" onclick="walletModal('receive')">Add funds</button></header><div class="card"><h3>Transaction history</h3>${transactionRows(true)}</div>${paperActivity}`,
+    `<header class="topbar"><div><h1>Account activity</h1><p>Simulated AI trades are marked separately from deposits, sends, and other account activity.</p></div><button class="primary" onclick="walletModal('receive')">Add funds</button></header><div class="card"><h3>Transaction history</h3>${transactionRows(true)}</div>`,
     "activity",
   );
   startTimeRefresh();

@@ -701,6 +701,13 @@ nav {
   background: #362c2b;
   color: #f2ae94;
 }
+.status.simulated {
+  border: 1px solid #554b88;
+  background: #282342;
+  color: #d3cfff;
+  font-size: 10px;
+  font-weight: 700;
+}
 .edit {
   background: #292442;
   color: #c7bcff;

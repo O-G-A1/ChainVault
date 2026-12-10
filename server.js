@@ -295,6 +295,12 @@ const ASSET_DECIMALS = {
 };
 const STABLECOINS = new Set(["USDC", "USDT"]);
 const ASSET_SYMBOLS = Object.keys(ASSET_DECIMALS);
+const PAPER_TRADE_PAIRS = [
+  "BTC/USDC", "ETH/USDC", "SOL/USDC", "XRP/USDC", "ADA/USDC", "LTC/USDC",
+  "BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "ADA/USDT", "LTC/USDT",
+  "BTC/ETH", "BTC/SOL", "ETH/SOL", "XRP/ETH", "ADA/ETH", "LTC/BTC", "USDT/USDC",
+];
+const PAPER_TRADE_FEE_RATE = 0.001;
 const PRICES = {
   BTC: 66008.36,
   ETH: 3506.02,
@@ -1627,6 +1633,118 @@ app.post("/api/wallet/swap", requireUser, async (req, res) => {
       feeRate: quote.feeRate,
       marketUpdatedAt: quote.marketUpdatedAt,
     },
+  });
+});
+app.post("/api/earn/trades", requireUser, async (req, res) => {
+  const pair = typeof req.body.pair === "string" ? req.body.pair : "";
+  const side = typeof req.body.side === "string" ? req.body.side : "";
+  const notionalUsd = Number(req.body.notionalUsd);
+  if (
+    !PAPER_TRADE_PAIRS.includes(pair) ||
+    !["buy", "sell"].includes(side) ||
+    !Number.isFinite(notionalUsd) ||
+    notionalUsd < 0.01 ||
+    notionalUsd > 1_000_000_000
+  )
+    return res.status(400).json({ error: "Choose a valid trading pair, order side, and order size." });
+
+  const market = await currentMarketPrices();
+  if (market.stale)
+    return res.status(503).json({ error: "Live market prices are unavailable. Simulated trading is temporarily disabled." });
+  const [base, quote] = pair.split("/");
+  const basePrice = Number(market[base]?.usd);
+  const quotePrice = Number(market[quote]?.usd);
+  if (
+    !Number.isFinite(basePrice) ||
+    basePrice <= 0 ||
+    !Number.isFinite(quotePrice) ||
+    quotePrice <= 0
+  )
+    return res.status(503).json({ error: "A current price for this pair is unavailable." });
+
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
+  user.assets ||= [];
+  user.stakes ||= [];
+  user.transactions ||= [];
+  const baseAsset = ensureAsset(user, base);
+  const quoteAsset = ensureAsset(user, quote);
+  let baseAmount = Number(
+    (notionalUsd / basePrice).toFixed(ASSET_DECIMALS[base]),
+  );
+  const availableBaseAmount = Number(baseAsset.amount || 0);
+  if (side === "sell" && baseAmount > availableBaseAmount) {
+    const roundingTolerance = Math.max(
+      10 ** -ASSET_DECIMALS[base],
+      0.005 / basePrice,
+    );
+    if (baseAmount - availableBaseAmount > roundingTolerance + 1e-12)
+      return res.status(400).json({
+        error: `Insufficient ${base} balance. Available: ${availableBaseAmount} ${base}.`,
+      });
+    baseAmount = availableBaseAmount;
+  }
+  const executedNotionalUsd = baseAmount * basePrice;
+  const feeUsd = executedNotionalUsd * PAPER_TRADE_FEE_RATE;
+  if (baseAmount <= 0 || executedNotionalUsd <= 0)
+    return res.status(400).json({ error: `Order size is too small to trade ${base}.` });
+  const quoteAmount = Number(
+    ((executedNotionalUsd + (side === "buy" ? feeUsd : -feeUsd)) / quotePrice)
+      .toFixed(ASSET_DECIMALS[quote]),
+  );
+  if (!Number.isFinite(quoteAmount) || quoteAmount <= 0)
+    return res.status(400).json({ error: "Order size is too small after fees and precision are applied." });
+
+  if (side === "buy") {
+    if (Number(quoteAsset.amount || 0) + 1e-12 < quoteAmount)
+      return res.status(400).json({
+        error: `Insufficient ${quote} balance. Available: ${Number(quoteAsset.amount || 0)} ${quote}.`,
+      });
+    quoteAsset.amount = Number(
+      (Number(quoteAsset.amount) - quoteAmount).toFixed(ASSET_DECIMALS[quote]),
+    );
+    baseAsset.amount = Number(
+      (Number(baseAsset.amount || 0) + baseAmount).toFixed(ASSET_DECIMALS[base]),
+    );
+  } else {
+    baseAsset.amount = Number(
+      (Number(baseAsset.amount) - baseAmount).toFixed(ASSET_DECIMALS[base]),
+    );
+    quoteAsset.amount = Number(
+      (Number(quoteAsset.amount || 0) + quoteAmount).toFixed(ASSET_DECIMALS[quote]),
+    );
+  }
+
+  const marketPrice = basePrice / quotePrice;
+  const trade = {
+    pair,
+    side,
+    base,
+    quote,
+    baseAmount,
+    quoteAmount,
+    price: marketPrice,
+    notionalUsd: executedNotionalUsd,
+    feeUsd,
+    marketUpdatedAt: market.updatedAt,
+  };
+  addTransaction(user, {
+    title: `Simulated AI ${side === "buy" ? "Buy" : "Sell"}`,
+    subtitle: `Paper trade only · ${pair} · no external order executed · 0.10% simulated fee`,
+    asset: base,
+    amount: `${side === "buy" ? "+" : "-"}${baseAmount.toFixed(ASSET_DECIMALS[base])}`,
+    value: moneyValue(executedNotionalUsd),
+    status: "completed",
+    simulated: true,
+    trade,
+  });
+  user.transactions = user.transactions.slice(0, 500);
+  refreshBalanceAtMarket(user, market);
+  await write(data);
+  res.status(201).json({
+    user: publicUser(user, market),
+    trade,
   });
 });
 app.post("/api/earn/stakes", requireUser, async (req, res) => {
