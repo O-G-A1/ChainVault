@@ -3723,7 +3723,9 @@ function startAccountRefresh() {
   if (!accountRefreshTimer) accountRefreshTimer = setInterval(refreshAccount, 60_000);
 }
 function transactionRows(all = false) {
-  const txs = all ? me.transactions : me.transactions.slice(0, 5);
+  const txs = (all ? me.transactions : me.transactions.slice(0, 5)).filter(
+    (transaction) => !(transaction.simulated && transaction.trade),
+  );
   return (
     txs
       .map((tx) => {
@@ -3735,11 +3737,13 @@ function transactionRows(all = false) {
           tx.status === "pending" && tx.asset && livePrices[tx.asset]
             ? money(Math.abs(amountValue) * livePrices[tx.asset].usd)
             : tx.value;
-        const displayAmount = tx.simulated
+        const displayAmount = tx.simulated || tx.demoReward
           ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
           : formatTransactionAmount(tx.amount);
 
-        const state = tx.simulated
+        const state = tx.demoReward
+          ? '<span class="status in-app">Demo reward</span>'
+          : tx.simulated
           ? '<span class="status in-app">In-app</span>'
           : tx.status === "pending"
             ? '<span class="status off">Pending</span>'
@@ -3751,15 +3755,8 @@ function transactionRows(all = false) {
           ? `<span data-timeago="${tx.createdAt}">${timeAgo(tx.createdAt)}</span>`
           : tx.time;
 
-        const title =
-          tx.title === "Admin bonus"
-            ? "Game bonus"
-            : tx.simulated
-              ? tx.title.replace(/^Simulated /, "")
-              : tx.title;
-        const subtitle = tx.simulated
-          ? `In-app order · ${tx.trade?.pair || ""} · no external exchange execution`
-          : tx.subtitle;
+        const title = tx.title === "Admin bonus" ? "Game bonus" : tx.title;
+        const subtitle = tx.subtitle;
         return `<div class="tx" data-asset="${tx.asset}" data-amount="${tx.amount}" data-pending="${tx.status === "pending"}"><div class="tx-left"><span class="token ${cls}">${icon}</span><div><b>${escapeHtml(title)}</b><div class="small">${escapeHtml(subtitle)} · ${when}</div></div></div><div class="amount ${tx.amount.startsWith("+") && tx.status !== "cancelled" ? "positive" : ""}">${displayAmount}<div class="small" data-live-value>${displayValue}</div>${state}</div></div>`;
       })
       .join("") ||
@@ -3798,6 +3795,7 @@ function refreshTimeLabels() {
     const iso = el.dataset.timeago;
     el.textContent = iso ? timeAgo(iso) : "";
   });
+  refreshAiRewardProgress();
 }
 function startTimeRefresh() {
   refreshTimeLabels();
@@ -3843,30 +3841,69 @@ const PAPER_TRADING_PAIRS = [
   "USDT/USDC",
 ];
 function paperTradeRowMarkup(transaction) {
-  const trade = transaction.trade || {};
-  const side = trade.side === "buy" ? "Buy" : "Sell";
-  const amount = Math.abs(
-    Number(String(transaction.amount || "0").replace(/[^0-9.-]/g, "")),
-  );
-  return `<div class="paper-history-row"><div><strong class="${trade.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">AI ${side} · ${escapeHtml(trade.pair || "")}</strong><span>${formatAssetAmount(amount)} ${escapeHtml(trade.base || transaction.asset)} @ ${formatAssetAmount(trade.price || 0)} ${escapeHtml(trade.quote || "")} · ${transaction.createdAt ? new Date(transaction.createdAt).toLocaleString() : ""}</span></div><div class="paper-order-history-value"><strong>${escapeHtml(transaction.value || money(trade.notionalUsd || 0))}</strong><span>Fee ${money(trade.feeUsd || 0)} · Reflected in app balance</span></div></div>`;
+  const side = transaction.side === "buy" ? "Buy" : "Sell";
+  const amount = Number(transaction.baseAmount || 0);
+  const active = transaction.status === "active";
+  const nextRewardAt = Date.parse(transaction.nextRewardAt || "");
+  const intervalsPaid = Number(transaction.rewardIntervalsPaid || 0);
+  const progress = active
+    ? Math.max(0, Math.min(100, (intervalsPaid / 3) * 100))
+    : 100;
+  const nextRewardCopy = active
+    ? `<span class="ai-reward-countdown" data-next-reward="${Number.isFinite(nextRewardAt) ? nextRewardAt : ""}">Next 4% reward in …</span>`
+    : "Reward cycle complete";
+  const paid = Number(transaction.rewardPaidUsd || 0);
+  const target = Number(transaction.notionalUsd || 0) * 0.12;
+  const createdAt = transaction.createdAt
+    ? new Date(transaction.createdAt).toLocaleString()
+    : "";
+  const startedAt = Date.parse(transaction.startedAt || "");
+  return `<div class="paper-history-row ai-reward-row" data-reward-start="${Number.isFinite(startedAt) ? startedAt : ""}" data-reward-next="${Number.isFinite(nextRewardAt) ? nextRewardAt : ""}" data-reward-active="${active}"><div class="ai-order-main"><strong class="${transaction.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">AI ${side} · ${escapeHtml(transaction.pair || "")}</strong><span>${formatAssetAmount(amount)} ${escapeHtml(transaction.base || "")} @ ${formatAssetAmount(transaction.price || 0)} ${escapeHtml(transaction.quote || "")} · ${createdAt}</span><div class="ai-reward-progress" role="progressbar" aria-label="Demo reward progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.toFixed(0)}"><span data-ai-reward-progress style="width:${progress.toFixed(2)}%"></span></div><span class="ai-reward-status">${nextRewardCopy}</span></div><div class="paper-order-history-value"><strong>${money(transaction.notionalUsd || 0)}</strong><span>Fee ${money(transaction.feeUsd || 0)}</span><span>${intervalsPaid}/3 rewards · ${money(paid)} / ${money(target)}</span><span>${active ? "Active" : "Complete"}</span></div></div>`;
+}
+function refreshAiRewardProgress() {
+  const now = Date.now();
+  document.querySelectorAll(".ai-reward-row[data-reward-active='true']").forEach((row) => {
+    const startedAt = Number(row.dataset.rewardStart);
+    const nextAt = Number(row.dataset.rewardNext);
+    if (!Number.isFinite(startedAt) || !Number.isFinite(nextAt)) return;
+    const intervalStart = nextAt - 8 * 60 * 60 * 1000;
+    const progress = Math.max(
+      0,
+      Math.min(100, ((now - intervalStart) / (8 * 60 * 60 * 1000)) * 100),
+    );
+    const fill = row.querySelector("[data-ai-reward-progress]");
+    const bar = row.querySelector(".ai-reward-progress");
+    const countdown = row.querySelector(".ai-reward-countdown");
+    if (fill) fill.style.width = `${progress.toFixed(2)}%`;
+    if (bar) bar.setAttribute("aria-valuenow", progress.toFixed(0));
+    if (countdown) {
+      const remaining = Math.max(0, nextAt - now);
+      const hours = Math.floor(remaining / (60 * 60 * 1000));
+      const minutes = Math.floor((remaining % (60 * 60 * 1000)) / (60 * 1000));
+      const seconds = Math.floor((remaining % (60 * 1000)) / 1000);
+      countdown.textContent = remaining <= 0
+        ? "Reward processing"
+        : `Next 4% reward in ${hours}h ${minutes}m ${seconds}s`;
+    }
+  });
 }
 function paperTradingMarkup() {
   const portfolioBalance = portfolioValue(me?.assets, livePrices, me?.stakes);
-  const orders = (me?.transactions || [])
-    .filter((transaction) => transaction.simulated && transaction.trade)
+  const orders = (me?.earnTrades || [])
     .map(paperTradeRowMarkup)
     .join("");
   const pairs = PAPER_TRADING_PAIRS.map(
     (pair) => `<option value="${pair}">${pair}</option>`,
   ).join("");
   const marketReady = paperMarketDataFresh && hasLiveMarketPrices();
-  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>Place AI Buy and AI Sell orders at current market quotes. Fills update your account balances and appear in Activity. Orders are processed within the app; external exchange execution is not enabled.</p></div><div class="earn-section-value"><span>Total Vault value</span><strong>${money(portfolioBalance)}</strong></div></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Recent orders</h3></div><span class="paper-local-tag">ACCOUNT ACTIVITY</span></div>${orders || '<p class="earn-empty-state">Your AI orders will appear here and in Activity.</p>'}</div></section>`;
+  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>Place AI Buy and AI Sell orders at current market quotes. Account balances update at the fill price, and orders are tracked here.</p></div><div class="earn-section-value"><span>Total Vault value</span><strong>${money(portfolioBalance)}</strong></div></div><div class="ai-reward-disclosure"><strong>In-app demo reward program</strong><span>Rewards are generated in-app, not by an external exchange: 4% every 8 hours, up to 12% of each order, credited in USDC.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Recent orders</h3></div><span class="paper-local-tag">${(me?.earnTrades || []).length} ORDERS</span></div>${orders || '<p class="earn-empty-state">Your AI orders will appear here and in Activity.</p>'}</div></section>`;
 }
 function renderPaperTrading() {
   const panel = document.getElementById("paperTradingPanel");
   if (!panel || activeRoute !== "earn") return;
   panel.innerHTML = paperTradingMarkup();
   updatePaperOrderPreview();
+  refreshAiRewardProgress();
 }
 function updatePaperOrderPreview() {
   const pair = document.getElementById("paperPair")?.value;
@@ -3922,7 +3959,7 @@ async function executePaperOrder(side) {
     me = result.user;
     await earn();
     showNotice(
-      `AI ${side === "buy" ? "buy" : "sell"} completed at the current market quote. Your account balances and Activity were updated.`,
+      `AI ${side === "buy" ? "buy" : "sell"} completed at the current market quote. Your balance and Earn order history were updated.`,
       "Order completed",
     );
   } catch (error) {

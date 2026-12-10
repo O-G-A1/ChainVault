@@ -301,6 +301,9 @@ const PAPER_TRADE_PAIRS = [
   "BTC/ETH", "BTC/SOL", "ETH/SOL", "XRP/ETH", "ADA/ETH", "LTC/BTC", "USDT/USDC",
 ];
 const PAPER_TRADE_FEE_RATE = 0.001;
+const AI_TRADE_REWARD_INTERVAL_MS = 8 * 60 * 60 * 1000;
+const AI_TRADE_REWARD_RATE = 0.04;
+const AI_TRADE_REWARD_MAX_INTERVALS = 3;
 const PRICES = {
   BTC: 66008.36,
   ETH: 3506.02,
@@ -589,6 +592,92 @@ const processMaturedStakes = (user, market) => {
   if (changed) refreshBalanceAtMarket(user, market);
   return changed;
 };
+const processMaturedAiTradeRewards = (user, market, now = Date.now()) => {
+  user.transactions ||= [];
+  user.earnTrades ||= [];
+  let changed = false;
+
+  const legacyTradeTransactions = user.transactions.filter(
+    (transaction) => transaction.simulated && transaction.trade,
+  );
+  if (legacyTradeTransactions.length) {
+    const knownIds = new Set(user.earnTrades.map((trade) => trade.id));
+    legacyTradeTransactions.forEach((transaction) => {
+      if (!knownIds.has(transaction.id)) {
+        user.earnTrades.unshift({
+          id: transaction.id,
+          ...transaction.trade,
+          createdAt: transaction.createdAt,
+          status: "completed",
+          rewardEligible: false,
+          rewardIntervalsPaid: 0,
+          rewardPaidUsd: 0,
+        });
+      }
+    });
+    user.transactions = user.transactions.filter(
+      (transaction) => !(transaction.simulated && transaction.trade),
+    );
+    changed = true;
+  }
+
+  user.earnTrades.forEach((trade) => {
+    if (trade.status !== "active" || trade.rewardEligible === false) return;
+    const startedAt = Date.parse(trade.startedAt);
+    const notionalUsd = Number(trade.notionalUsd);
+    if (!Number.isFinite(startedAt) || !Number.isFinite(notionalUsd) || notionalUsd <= 0)
+      return;
+
+    let intervalsPaid = Math.max(
+      0,
+      Math.min(AI_TRADE_REWARD_MAX_INTERVALS, Number(trade.rewardIntervalsPaid) || 0),
+    );
+    let rewardPaidUsd = Number(trade.rewardPaidUsd) || 0;
+    while (
+      intervalsPaid < AI_TRADE_REWARD_MAX_INTERVALS &&
+      startedAt + (intervalsPaid + 1) * AI_TRADE_REWARD_INTERVAL_MS <= now
+    ) {
+      const dueAt = startedAt + (intervalsPaid + 1) * AI_TRADE_REWARD_INTERVAL_MS;
+      const capRemaining = Math.max(0, notionalUsd * 0.12 - rewardPaidUsd);
+      const rewardUsd = Number(
+        Math.min(notionalUsd * AI_TRADE_REWARD_RATE, capRemaining).toFixed(8),
+      );
+      intervalsPaid += 1;
+      if (rewardUsd > 0) {
+        const stablecoin = ensureAsset(user, "USDC");
+        stablecoin.amount = Number(
+          (Number(stablecoin.amount || 0) + rewardUsd).toFixed(8),
+        );
+        rewardPaidUsd = Number((rewardPaidUsd + rewardUsd).toFixed(8));
+        addTransaction(user, {
+          createdAt: new Date(dueAt).toISOString(),
+          title: "AI trading demo reward",
+          subtitle: `In-app demo reward · ${trade.pair} · interval ${intervalsPaid} of ${AI_TRADE_REWARD_MAX_INTERVALS}`,
+          asset: "USDC",
+          amount: `+${rewardUsd.toFixed(8)}`,
+          value: moneyValue(rewardUsd),
+          status: "completed",
+          demoReward: true,
+        });
+      }
+      changed = true;
+    }
+
+    trade.rewardIntervalsPaid = intervalsPaid;
+    trade.rewardPaidUsd = rewardPaidUsd;
+    trade.nextRewardAt =
+      intervalsPaid < AI_TRADE_REWARD_MAX_INTERVALS
+        ? new Date(startedAt + (intervalsPaid + 1) * AI_TRADE_REWARD_INTERVAL_MS).toISOString()
+        : null;
+    if (intervalsPaid >= AI_TRADE_REWARD_MAX_INTERVALS) trade.status = "completed";
+  });
+
+  if (changed) {
+    user.transactions = user.transactions.slice(0, 500);
+    normalizeBalance(user, market);
+  }
+  return changed;
+};
 const GAME_SYMBOLS = ["₿", "◆", "$", "₮", "⬡", "◈", "Ξ", "◎", "◉", "◇", "△", "⬢", "✦", "◌", "▣", "⬟", "⟠", "◍", "♠", "♥", "♣", "♦", "★", "☆", "☀", "☾", "☯", "⚡", "☘", "⚙", "♜", "♞", "♟", "♛", "♚", "♔", "♕", "♧", "♤", "♡", "♢", "♨", "⚓", "✧", "❖", "⬠", "⬣", "◐", "◑", "◒"];
 const MAX_GAME_LEVEL = 50;
 const gamePairsForLevel = (level) => level <= 1
@@ -734,6 +823,7 @@ app.post("/api/auth/login", async (req, res) => {
   if (!Array.isArray(user.stakes)) user.stakes = [];
   const market = await currentMarketPrices();
   processMaturedStakes(user, market);
+  processMaturedAiTradeRewards(user, market);
   const token = id();
   data.sessions[token] = { userId: user.id, lastActivityAt: Date.now() };
   await write(data);
@@ -775,7 +865,11 @@ app.get("/api/me", requireUser, async (req, res) => {
   const data = await read();
   const user = data.users.find((u) => u.id === req.userId);
   const market = await currentMarketPrices();
-  const rewardsChanged = user ? processMaturedStakes(user, market) : false;
+  const stakeRewardsChanged = user ? processMaturedStakes(user, market) : false;
+  const tradeRewardsChanged = user
+    ? processMaturedAiTradeRewards(user, market)
+    : false;
+  const rewardsChanged = stakeRewardsChanged || tradeRewardsChanged;
   if (user && Array.isArray(user.assets)) {
     const priorBalance = Number(user.balance || 0);
     const normalized = normalizeBalance(user, market);
@@ -1668,6 +1762,8 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
   user.assets ||= [];
   user.stakes ||= [];
   user.transactions ||= [];
+  user.earnTrades ||= [];
+  processMaturedAiTradeRewards(user, market);
   const baseAsset = ensureAsset(user, base);
   const quoteAsset = ensureAsset(user, quote);
   let baseAmount = Number(
@@ -1718,6 +1814,7 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
 
   const marketPrice = basePrice / quotePrice;
   const trade = {
+    id: id(),
     pair,
     side,
     base,
@@ -1728,18 +1825,21 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
     notionalUsd: executedNotionalUsd,
     feeUsd,
     marketUpdatedAt: market.updatedAt,
+    createdAt: new Date().toISOString(),
+    startedAt: new Date().toISOString(),
+    nextRewardAt: new Date(Date.now() + AI_TRADE_REWARD_INTERVAL_MS).toISOString(),
+    rewardRate: AI_TRADE_REWARD_RATE,
+    rewardCapRate: AI_TRADE_REWARD_RATE * AI_TRADE_REWARD_MAX_INTERVALS,
+    rewardIntervalsPaid: 0,
+    rewardPaidUsd: 0,
+    status: "active",
+    rewardEligible: true,
   };
-  addTransaction(user, {
-    title: `AI ${side === "buy" ? "Buy" : "Sell"}`,
-    subtitle: `In-app order · ${pair} · no external exchange execution · 0.10% fee`,
-    asset: base,
-    amount: `${side === "buy" ? "+" : "-"}${baseAmount.toFixed(ASSET_DECIMALS[base])}`,
-    value: moneyValue(executedNotionalUsd),
-    status: "completed",
-    simulated: true,
-    trade,
-  });
-  user.transactions = user.transactions.slice(0, 500);
+  user.earnTrades.unshift(trade);
+  user.earnTrades = [
+    ...user.earnTrades.filter((entry) => entry.status === "active"),
+    ...user.earnTrades.filter((entry) => entry.status !== "active").slice(0, 100),
+  ];
   refreshBalanceAtMarket(user, market);
   await write(data);
   res.status(201).json({
@@ -1974,14 +2074,15 @@ if (isMain) {
         let changed = false;
         data.users.forEach((user) => {
           if (processMaturedStakes(user, market)) changed = true;
+          if (processMaturedAiTradeRewards(user, market)) changed = true;
         });
         if (changed) await write(data);
       } catch (error) {
-        console.error("Monthly staking accrual failed:", error.message);
+        console.error("Scheduled Earn rewards failed:", error.message);
       }
     };
     await accrueMaturedRewards();
-    setInterval(accrueMaturedRewards, 15 * 60 * 1000).unref();
+    setInterval(accrueMaturedRewards, 60 * 1000).unref();
     const server = app.listen(port, () => {
       console.log(`OnchainVault running at http://localhost:${port}`);
     });

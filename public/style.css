@@ -1969,6 +1969,7 @@ nav {
 }
 .paper-trading-section {
   overflow: hidden;
+  margin-bottom: 20px;
   border-color: #3e4c69;
   background:
     radial-gradient(ellipse at 92% 0, rgb(114 91 255 / 13%), transparent 36%),
@@ -1977,9 +1978,22 @@ nav {
 .paper-trading-section .earn-section-heading > div:first-child { border-left-color: #8d79ff; }
 .paper-trading-section .earn-section-heading p { max-width: 70ch; }
 .paper-trading-section .earn-section-value strong { color: #b6aaff; }
+.ai-reward-disclosure {
+  display: grid;
+  gap: 5px;
+  padding: 14px 16px;
+  border: 1px solid #554b88;
+  border-radius: 12px;
+  color: #d3cfff;
+  background: linear-gradient(110deg, #282342, #201e32);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ai-reward-disclosure strong { color: #fff; }
+.ai-reward-disclosure span { color: #c3bddf; }
 .paper-trade-controls {
   display: grid;
-  grid-template-columns: minmax(150px, .8fr) minmax(180px, 1fr) auto;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1fr) auto;
   align-items: end;
   gap: 14px;
   padding: 18px;
@@ -1992,6 +2006,7 @@ nav {
 .paper-field-hint { display: block; margin-top: 7px; color: var(--muted); font-size: 11px; }
 .paper-actions { display: flex; gap: 9px; }
 .paper-action {
+  min-width: 88px;
   min-height: 45px;
   padding: 11px 15px;
   border: 1px solid transparent;
@@ -2005,7 +2020,7 @@ nav {
 .paper-action:hover { filter: brightness(1.12); transform: translateY(-1px); }
 .paper-action:disabled { cursor: not-allowed; filter: grayscale(.5); opacity: .5; transform: none; }
 .paper-buy { background: linear-gradient(135deg, #6757d6, #8b75ff); box-shadow: 0 7px 18px #6252d22b; }
-.paper-sell { border-color: #3d705e; background: linear-gradient(135deg, #17392e, #21533e); color: #a4f5c5; }
+.paper-sell { border-color: #a83d4b; background: linear-gradient(135deg, #a9253b, #d33b4e); color: #fff; box-shadow: 0 7px 18px #d33b4e2b; }
 .paper-market-strip {
   display: flex;
   align-items: center;
@@ -2046,6 +2061,10 @@ nav {
 .paper-history-row > div { min-width: 0; }
 .paper-history-row strong { display: block; overflow-wrap: anywhere; font-size: 12px; }
 .paper-history-row span { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.4; }
+.ai-order-main { flex: 1; }
+.ai-reward-progress { height: 7px; margin-top: 10px; overflow: hidden; border-radius: 999px; background: #272d3b; }
+.ai-reward-progress > span { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7769e7, #8ff0ba); transition: width 350ms linear; }
+.ai-reward-status { color: #bfb4ff !important; font-variant-numeric: tabular-nums; }
 .paper-order-history-value { text-align: right; white-space: nowrap; }
 .paper-order-buy { color: #9af0bb; }
 .paper-order-sell { color: #ffb2b7; }
@@ -2055,7 +2074,8 @@ nav {
 .paper-activity-note { margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 @media (max-width: 820px) {
   .paper-trade-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .paper-actions { grid-column: 1 / -1; }
+  .paper-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-column: 1 / -1; }
+  .paper-action { width: 100%; }
 }
 @media (max-width: 520px) {
   .paper-trade-controls { grid-template-columns: minmax(0, 1fr); padding: 14px; }
@@ -2065,8 +2085,15 @@ nav {
   .paper-ledger-heading { align-items: flex-start; }
   .paper-local-tag { text-align: center; }
   .paper-market-strip { align-items: flex-start; flex-wrap: wrap; }
-  .paper-history-row { align-items: flex-start; gap: 8px; }
-  .paper-order-history-value { white-space: normal; }
+  .paper-history-row { align-items: stretch; flex-direction: column; gap: 8px; }
+  .paper-order-history-value { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; text-align: left; white-space: normal; }
+}
+@media (max-width: 360px) {
+  .paper-trading-section { padding: 13px; }
+  .paper-trading-section .earn-section-heading { flex-direction: column; gap: 14px; }
+  .paper-trading-section .earn-section-value { text-align: left; }
+  .paper-trade-controls { padding: 12px; }
+  .ai-reward-disclosure { padding: 12px; }
 }
 
 .menu button { position: relative; }
