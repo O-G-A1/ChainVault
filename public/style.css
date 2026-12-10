@@ -305,6 +305,20 @@ nav {
 .award-bonus-action:hover { border-color: #58a979; background: #193427; }
 .correct-credit-action { min-height: 38px; padding: 0 12px; border: 1px solid #6b5430; border-radius: 9px; color: #f0cb8a; background: #2a2317; font-size: 12px; font-weight: 650; }
 .correct-credit-action:hover { border-color: #987644; background: #352b1b; }
+.admin-trading-action { min-height: 38px; padding: 0 12px; border: 1px solid #48416f; border-radius: 9px; color: #c9c0ff; background: #211e35; font-size: 12px; font-weight: 650; }
+.admin-trading-action:hover { border-color: #7466b4; background: #2b2643; }
+.admin-ai-trading-modal { grid-template-rows: auto minmax(0, 1fr); }
+.admin-ai-trading-content { min-height: 0; padding: 0 24px 20px; overflow-y: auto; overscroll-behavior: contain; }
+.admin-ai-trading-content h3 { margin: 20px 0 8px; font: 600 14px "Space Grotesk"; }
+.admin-ai-trading-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; padding: 14px 0 4px; color: var(--muted); font-size: 12px; }
+.admin-ai-trading-summary strong { color: #f2f3f8; font: 600 18px "Space Grotesk"; }
+.admin-ai-trading-summary > span:last-child { margin-left: auto; }
+.admin-ai-trading-content .ai-orders-modal-list { min-height: auto; padding: 0; overflow: visible; }
+.admin-ai-activity-list { border-top: 1px solid #272e3d; }
+.admin-ai-activity-amount { text-align: right; white-space: nowrap; font-size: 12px; font-weight: 650; }
+.admin-ai-activity-amount .small { margin-top: 4px; font-weight: 400; }
+.admin-ai-activity-amount.is-reward { color: #9af0bb; }
+.admin-ai-activity-amount.is-fee { color: #ffb2b7; }
 .admin-bonus-modal textarea { min-height: 96px; resize: vertical; }
 .bonus-recipient { margin: 0 0 22px; line-height: 1.6; }
 .bonus-recipient strong { color: #eef1f8; }
@@ -2120,6 +2134,10 @@ nav {
   .ai-orders-modal > .modal-head { padding: 16px; }
   .ai-orders-modal-copy { padding: 12px 16px; }
   .ai-orders-modal-list { padding: 0 16px 14px; }
+  .admin-ai-trading-content { padding: 0 16px 16px; }
+  .admin-ai-trading-summary { align-items: flex-start; flex-direction: column; }
+  .admin-ai-trading-summary > span:last-child { margin-left: 0; }
+  .admin-ai-trading-content .tx { align-items: flex-start; }
 }
 @media (max-width: 360px) {
   .paper-trading-section { padding: 13px; }

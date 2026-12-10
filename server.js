@@ -708,6 +708,48 @@ const planAiTradeClosePenalty = (user, market, amountUsd) => {
   if (remainingUsd > 0.005) return null;
   return debits;
 };
+const closeAiTradePosition = (user, trade, market) => {
+  const notionalUsd = Number(trade.notionalUsd);
+  if (!Number.isFinite(notionalUsd) || notionalUsd <= 0)
+    return { status: 409, error: "This order cannot be closed because its original value is unavailable." };
+  const closePenaltyUsd = Number((notionalUsd * 0.02).toFixed(2));
+  const debits = planAiTradeClosePenalty(user, market, closePenaltyUsd);
+  if (!debits)
+    return {
+      status: 400,
+      error: `This order requires a ${moneyValue(closePenaltyUsd)} early-close fee. The account has insufficient available assets to cover it.`,
+    };
+
+  debits.forEach((debit) => {
+    const asset = ensureAsset(user, debit.symbol);
+    asset.amount = Number(
+      (Number(asset.amount) - debit.amount).toFixed(ASSET_DECIMALS[debit.symbol] ?? 8),
+    );
+    addTransaction(user, {
+      title: "AI trading early-close fee",
+      subtitle: `2% early-close fee · ${trade.pair} · ${moneyValue(closePenaltyUsd)} fee on order ${trade.id.slice(0, 8)}`,
+      asset: debit.symbol,
+      amount: `-${debit.amount.toFixed(ASSET_DECIMALS[debit.symbol] ?? 8)}`,
+      value: moneyValue(debit.valueUsd),
+      status: "completed",
+      earlyCloseFee: true,
+      tradeId: trade.id,
+      feeRate: 0.02,
+    });
+  });
+  trade.status = "closed";
+  trade.closedAt = new Date().toISOString();
+  trade.closePenaltyUsd = closePenaltyUsd;
+  trade.closeDebits = debits;
+  trade.nextRewardAt = null;
+  trade.rewardsForfeited = Math.max(
+    0,
+    notionalUsd * 0.12 - Number(trade.rewardPaidUsd || 0),
+  );
+  refreshBalanceAtMarket(user, market);
+  user.transactions = user.transactions.slice(0, 500);
+  return { closedTrade: trade };
+};
 const GAME_SYMBOLS = ["₿", "◆", "$", "₮", "⬡", "◈", "Ξ", "◎", "◉", "◇", "△", "⬢", "✦", "◌", "▣", "⬟", "⟠", "◍", "♠", "♥", "♣", "♦", "★", "☆", "☀", "☾", "☯", "⚡", "☘", "⚙", "♜", "♞", "♟", "♛", "♚", "♔", "♕", "♧", "♤", "♡", "♢", "♨", "⚓", "✧", "❖", "⬠", "⬣", "◐", "◑", "◒"];
 const MAX_GAME_LEVEL = 50;
 const gamePairsForLevel = (level) => level <= 1
@@ -1120,6 +1162,66 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
   const changed = syncStoredUserBalances(data);
   if (changed) await write(data);
   res.json(data.users.map((user) => publicUser(user)));
+});
+app.get("/api/admin/users/:id/earn-trades", requireAdmin, async (req, res) => {
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.params.id);
+  if (!user || user.role === "admin")
+    return res.status(404).json({ error: "Customer account not found." });
+  user.earnTrades ||= [];
+  user.transactions ||= [];
+  const market = await currentMarketPrices();
+  const previousBalance = Number(user.balance || 0);
+  const rewardsChanged = processMaturedAiTradeRewards(user, market);
+  const balance = normalizeBalance(user, market);
+  const balanceChanged = Math.abs(previousBalance - Number(balance)) >= 0.01;
+  if (rewardsChanged || balanceChanged) await write(data);
+  res.json({
+    user: { id: user.id, name: user.name, email: user.email },
+    balance,
+    trades: user.earnTrades,
+    transactions: user.transactions.filter(
+      (transaction) => transaction.demoReward || transaction.earlyCloseFee,
+    ),
+  });
+});
+app.post("/api/admin/users/:id/earn-trades/:tradeId/close", requireAdmin, async (req, res) => {
+  const market = await currentMarketPrices();
+  if (market.stale)
+    return res.status(503).json({
+      error: "Current market prices are unavailable. Try closing this order again shortly.",
+    });
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.params.id);
+  if (!user || user.role === "admin")
+    return res.status(404).json({ error: "Customer account not found." });
+  user.earnTrades ||= [];
+  user.transactions ||= [];
+  user.assets ||= [];
+  const rewardsChanged = processMaturedAiTradeRewards(user, market);
+  const trade = user.earnTrades.find((entry) => entry.id === req.params.tradeId);
+  if (!trade) {
+    if (rewardsChanged) await write(data);
+    return res.status(404).json({ error: "AI trading order not found." });
+  }
+  if (trade.status !== "active") {
+    if (rewardsChanged) await write(data);
+    return res.status(409).json({ error: "This AI trading order is no longer active." });
+  }
+  const result = closeAiTradePosition(user, trade, market);
+  if (result.error) {
+    if (rewardsChanged) await write(data);
+    return res.status(result.status).json({ error: result.error });
+  }
+  await write(data);
+  res.json({
+    closedTrade: result.closedTrade,
+    balance: user.balance,
+    trades: user.earnTrades,
+    transactions: user.transactions.filter(
+      (transaction) => transaction.demoReward || transaction.earlyCloseFee,
+    ),
+  });
 });
 app.get("/api/admin/users/:id/credit-corrections", requireAdmin, async (req, res) => {
   const data = await read();
@@ -1879,6 +1981,10 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
 });
 app.post("/api/earn/trades/:id/close", requireUser, async (req, res) => {
   const market = await currentMarketPrices();
+  if (market.stale)
+    return res.status(503).json({
+      error: "Current market prices are unavailable. Try closing this order again shortly.",
+    });
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.userId);
   if (!user) return res.status(404).json({ error: "User not found." });
@@ -1894,39 +2000,15 @@ app.post("/api/earn/trades/:id/close", requireUser, async (req, res) => {
     if (rewardsChanged) await write(data);
     return res.status(409).json({ error: "This AI trading order is no longer active." });
   }
-
-  const notionalUsd = Number(trade.notionalUsd);
-  if (!Number.isFinite(notionalUsd) || notionalUsd <= 0)
-    return res.status(409).json({ error: "This order cannot be closed because its original value is unavailable." });
-  const closePenaltyUsd = Number((notionalUsd * 0.02).toFixed(2));
-  const debits = planAiTradeClosePenalty(user, market, closePenaltyUsd);
-  if (!debits) {
+  const result = closeAiTradePosition(user, trade, market);
+  if (result.error) {
     if (rewardsChanged) await write(data);
-    return res.status(400).json({
-      error: `This order requires a ${moneyValue(closePenaltyUsd)} early-close fee. Your available account assets are insufficient to cover it.`,
-    });
+    return res.status(result.status).json({ error: result.error });
   }
-
-  debits.forEach((debit) => {
-    const asset = ensureAsset(user, debit.symbol);
-    asset.amount = Number(
-      (Number(asset.amount) - debit.amount).toFixed(ASSET_DECIMALS[debit.symbol] ?? 8),
-    );
-  });
-  trade.status = "closed";
-  trade.closedAt = new Date().toISOString();
-  trade.closePenaltyUsd = closePenaltyUsd;
-  trade.closeDebits = debits;
-  trade.nextRewardAt = null;
-  trade.rewardsForfeited = Math.max(
-    0,
-    notionalUsd * 0.12 - Number(trade.rewardPaidUsd || 0),
-  );
-  refreshBalanceAtMarket(user, market);
   await write(data);
   res.json({
     user: publicUser(user, market),
-    closedTrade: trade,
+    closedTrade: result.closedTrade,
   });
 });
 app.post("/api/earn/stakes", requireUser, async (req, res) => {

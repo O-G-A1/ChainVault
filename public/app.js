@@ -3741,8 +3741,10 @@ function transactionRows(all = false) {
           ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
           : formatTransactionAmount(tx.amount);
 
-        const state = tx.demoReward
-          ? '<span class="status in-app">Demo reward</span>'
+        const state = tx.earlyCloseFee
+          ? '<span class="status off">Early close fee</span>'
+          : tx.demoReward
+            ? '<span class="status in-app">Demo reward</span>'
           : tx.simulated
           ? '<span class="status in-app">In-app</span>'
           : tx.status === "pending"
@@ -3841,7 +3843,7 @@ const PAPER_TRADING_PAIRS = [
   "LTC/BTC",
   "USDT/USDC",
 ];
-function paperTradeRowMarkup(transaction) {
+function paperTradeRowMarkup(transaction, closeHandler = "closeAiTrade") {
   const side = transaction.side === "buy" ? "Buy" : "Sell";
   const amount = Number(transaction.baseAmount || 0);
   const active = transaction.status === "active";
@@ -3861,7 +3863,7 @@ function paperTradeRowMarkup(transaction) {
     ? `<span>Closed early · fee ${money(transaction.closePenaltyUsd || 0)} · ${money(transaction.rewardsForfeited || 0)} future rewards forfeited</span>`
     : "";
   const closeButton = active
-    ? `<button class="ai-close-order" type="button" onclick="closeAiTrade('${escapeHtml(transaction.id)}')">Close order</button>`
+    ? `<button class="ai-close-order" type="button" onclick="${closeHandler}('${escapeHtml(transaction.id)}')">Close order</button>`
     : "";
   return `<div class="paper-history-row ai-reward-row" data-reward-start="${Number.isFinite(startedAt) ? startedAt : ""}" data-reward-next="${nextAt}" data-reward-active="${active}"><div class="ai-order-main"><strong class="${transaction.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">AI ${side} · ${escapeHtml(transaction.pair || "")}</strong><span>${formatAssetAmount(amount)} ${escapeHtml(transaction.base || "")} @ ${formatAssetAmount(transaction.price || 0)} ${escapeHtml(transaction.quote || "")} · ${createdAt}</span><div class="ai-reward-progress" role="progressbar" aria-label="Time until next reward" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.toFixed(0)}"><span data-ai-reward-progress style="width:${progress.toFixed(2)}%"></span></div><span class="ai-reward-status"><span class="ai-reward-countdown">${active ? "Next reward in …" : "Reward cycle complete"}</span><span>${intervalsPaid}/3 rewards credited</span></span>${closeDetails}</div><div class="paper-order-history-value"><strong>${money(transaction.notionalUsd || 0)}</strong><span>Fee ${money(transaction.feeUsd || 0)}</span><span>${money(paid)} credited / ${money(target)} max</span>${closeButton}</div></div>`;
 }
@@ -3887,9 +3889,9 @@ function refreshAiRewardProgress() {
     }
   });
 }
-function aiTradeOrdersMarkup(trades, emptyMessage) {
+function aiTradeOrdersMarkup(trades, emptyMessage, closeHandler) {
   return trades.length
-    ? trades.map(paperTradeRowMarkup).join("")
+    ? trades.map((trade) => paperTradeRowMarkup(trade, closeHandler)).join("")
     : `<p class="earn-empty-state">${emptyMessage}</p>`;
 }
 function showAiTradeOrders() {
@@ -3915,6 +3917,82 @@ function showAiTradeOrders() {
   document.body.append(backdrop);
   refreshAiRewardProgress();
   backdrop.querySelector("[data-close-ai-orders]")?.focus();
+}
+function adminAiTradingMarkup(data) {
+  const trades = Array.isArray(data.trades) ? [...data.trades] : [];
+  trades.sort((left, right) => Date.parse(right.createdAt || 0) - Date.parse(left.createdAt || 0));
+  const transactions = Array.isArray(data.transactions) ? [...data.transactions] : [];
+  transactions.sort((left, right) => Date.parse(right.createdAt || 0) - Date.parse(left.createdAt || 0));
+  const activity = transactions.length
+    ? transactions.map((transaction) => {
+        const isFee = Boolean(transaction.earlyCloseFee);
+        const label = isFee ? "Early-close fee" : "AI reward credited";
+        const when = transaction.createdAt ? new Date(transaction.createdAt).toLocaleString() : "";
+        return `<div class="tx"><div class="tx-left"><span class="token">${isFee ? "−" : "+"}</span><div><b>${escapeHtml(label)}</b><div class="small">${escapeHtml(transaction.subtitle || transaction.title || "")}</div><div class="small">${escapeHtml(when)}</div></div></div><div class="admin-ai-activity-amount ${isFee ? "is-fee" : "is-reward"}">${escapeHtml(transaction.amount || "")} ${escapeHtml(transaction.asset || "")}<div class="small">${escapeHtml(transaction.value || "")}</div></div></div>`;
+      }).join("")
+    : '<p class="earn-empty-state">No reward credits or early-close fees have been recorded.</p>';
+  return `<div class="admin-ai-trading-content"><div class="admin-ai-trading-summary"><span>Account value</span><strong>${money(data.balance || 0)}</strong><span>${trades.length} total orders · ${trades.filter((trade) => trade.status === "active").length} active</span></div><h3>Order history</h3><div class="ai-orders-modal-list">${aiTradeOrdersMarkup(trades, "No AI trading orders have been placed.", "closeAdminAiTrade")}</div><h3>Rewards and fees</h3><div class="admin-ai-activity-list">${activity}</div></div>`;
+}
+async function openAdminTradingActivity(userId) {
+  document.querySelector(".admin-ai-trading-modal-bg [data-close-admin-ai-trading]")?.click();
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-bg ai-orders-modal-bg admin-ai-trading-modal-bg";
+  backdrop.dataset.userId = userId;
+  backdrop.innerHTML = `<section class="modal ai-orders-modal admin-ai-trading-modal" role="dialog" aria-modal="true" aria-labelledby="adminAiTradingTitle"><div class="modal-head"><div><div class="eyebrow">Admin · Earn</div><h2 id="adminAiTradingTitle">Trading activity</h2></div><button class="close" type="button" aria-label="Close trading activity" data-close-admin-ai-trading>×</button></div><p class="ai-orders-modal-copy">Loading account trading activity…</p></section>`;
+  const close = () => {
+    document.removeEventListener("keydown", onKeyDown);
+    backdrop.remove();
+  };
+  const onKeyDown = (event) => {
+    if (event.key === "Escape") close();
+  };
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-admin-ai-trading]"))
+      close();
+  });
+  document.addEventListener("keydown", onKeyDown);
+  document.body.append(backdrop);
+  try {
+    const data = await api(`/api/admin/users/${encodeURIComponent(userId)}/earn-trades`);
+    const dialog = backdrop.querySelector(".admin-ai-trading-modal");
+    if (!dialog?.isConnected) return;
+    dialog.querySelector(".ai-orders-modal-copy")?.remove();
+    dialog.insertAdjacentHTML("beforeend", adminAiTradingMarkup(data));
+    refreshAiRewardProgress();
+  } catch (error) {
+    const copy = backdrop.querySelector(".ai-orders-modal-copy");
+    if (copy) copy.textContent = error.message;
+  }
+  backdrop.querySelector("[data-close-admin-ai-trading]")?.focus();
+}
+async function closeAdminAiTrade(tradeId) {
+  const backdrop = document.querySelector(".admin-ai-trading-modal-bg");
+  const userId = backdrop?.dataset.userId;
+  if (!userId) return;
+  try {
+    const data = await api(`/api/admin/users/${encodeURIComponent(userId)}/earn-trades`);
+    const trade = (data.trades || []).find(
+      (entry) => entry.id === tradeId && entry.status === "active",
+    );
+    if (!trade) return showNotice("This AI trading order is no longer active.");
+    const closeFee = Number((Number(trade.notionalUsd) * 0.02).toFixed(2));
+    const confirmed = await inAppDialog({
+      title: "Close customer order early?",
+      message: `This closes ${trade.pair} immediately. The customer's ${money(trade.rewardPaidUsd || 0)} already credited rewards remain in the account; future rewards are forfeited. A 2% early-close fee (${money(closeFee)}) will be deducted from the customer's available account assets.`,
+      confirmLabel: "Close order",
+      cancelLabel: "Keep order",
+    });
+    if (!confirmed) return;
+    await api(`/api/admin/users/${encodeURIComponent(userId)}/earn-trades/${encodeURIComponent(tradeId)}/close`, { method: "POST" });
+    await admin();
+    await openAdminTradingActivity(userId);
+    showNotice(
+      `${trade.pair} was closed. ${money(closeFee)} early-close fee deducted; previously credited rewards remain in the account.`,
+      "Order closed",
+    );
+  } catch (error) {
+    showNotice(error.message, "Order could not be closed");
+  }
 }
 async function closeAiTrade(tradeId) {
   const trade = (me?.earnTrades || []).find(
@@ -4827,7 +4905,7 @@ async function admin() {
     const rows = customers
       .map(
         (user) =>
-          `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span></td><td>${escapeHtml(user.createdAt)}</td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`,
+          `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span></td><td>${escapeHtml(user.createdAt)}</td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`,
       )
       .join("");
     shell(
