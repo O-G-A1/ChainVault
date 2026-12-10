@@ -94,8 +94,8 @@ const api = async (url, options = {}) => {
     const response = await fetch(url, {
       ...options,
       headers: {
-      "Content-Type": "application/json",
-      ...(token && { Authorization: `Bearer ${token}` }),
+        "Content-Type": "application/json",
+        ...(token && { Authorization: `Bearer ${token}` }),
         ...options.headers,
       },
     });
@@ -3384,7 +3384,14 @@ function shell(body, tab = "dashboard") {
     adminSupportChatTimer = null;
     adminSupportConversationId = null;
   }
-  const navButton = (label, icon, action, isActive = false, id = "", extra = "") =>
+  const navButton = (
+    label,
+    icon,
+    action,
+    isActive = false,
+    id = "",
+    extra = "",
+  ) =>
     `<button${id ? ` id="${id}"` : ""} class="${isActive ? "active " : ""}${extra}" onclick="${action}" aria-label="${label}"${isActive ? ' aria-current="page"' : ""}><span class="menu-icon" aria-hidden="true">${icon}</span><span class="menu-label">${label}</span>${id === "adminTab" ? '<span class="nav-badge" id="adminSupportBadge" hidden></span>' : ""}${id === "supportTab" ? '<span class="nav-badge" id="supportUnreadBadge" hidden></span>' : ""}</button>`;
   const menu = [
     navButton("Overview", "◈", "dashboard()", tab === "dashboard"),
@@ -3400,14 +3407,14 @@ function shell(body, tab = "dashboard") {
     navButton("Swap", "⟳", "walletModal('swap')"),
     navButton("Add funds", "＋", "walletModal('receive')"),
     me.role === "admin"
-      ?       navButton(
-        "Admin",
-        "♙",
-        "admin()",
-        tab === "admin",
-        "adminTab",
-        pendingNavTransition?.tab === "admin" ? "nav-loading" : "",
-      )
+      ? navButton(
+          "Admin",
+          "♙",
+          "admin()",
+          tab === "admin",
+          "adminTab",
+          pendingNavTransition?.tab === "admin" ? "nav-loading" : "",
+        )
       : navButton(
           "Support",
           "☏",
@@ -3588,8 +3595,10 @@ function portfolioValue(assets = [], prices = livePrices, stakes = []) {
   );
 }
 function hasLiveMarketPrices(prices = livePrices) {
-  return marketPricesReady && !prices.stale && Object.keys(meta).every((symbol) =>
-    Number.isFinite(prices[symbol]?.usd),
+  return (
+    marketPricesReady &&
+    !prices.stale &&
+    Object.keys(meta).every((symbol) => Number.isFinite(prices[symbol]?.usd))
   );
 }
 function formatQuantity(value) {
@@ -3720,7 +3729,8 @@ async function refreshAccount() {
   }
 }
 function startAccountRefresh() {
-  if (!accountRefreshTimer) accountRefreshTimer = setInterval(refreshAccount, 60_000);
+  if (!accountRefreshTimer)
+    accountRefreshTimer = setInterval(refreshAccount, 60_000);
 }
 function transactionRows(all = false) {
   const txs = (all ? me.transactions : me.transactions.slice(0, 5)).filter(
@@ -3737,19 +3747,20 @@ function transactionRows(all = false) {
           tx.status === "pending" && tx.asset && livePrices[tx.asset]
             ? money(Math.abs(amountValue) * livePrices[tx.asset].usd)
             : tx.value;
-        const displayAmount = tx.simulated || tx.demoReward
-          ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
-          : formatTransactionAmount(tx.amount);
+        const displayAmount =
+          tx.simulated || tx.demoReward
+            ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
+            : formatTransactionAmount(tx.amount);
 
         const state = tx.demoReward
-            ? '<span class="status in-app">Demo reward</span>'
+          ? '<span class="status in-app">Demo reward</span>'
           : tx.simulated
-          ? '<span class="status in-app">In-app</span>'
-          : tx.status === "pending"
-            ? '<span class="status off">Pending</span>'
-            : tx.status === "cancelled"
-              ? '<span class="status off">Cancelled</span>'
-              : "";
+            ? '<span class="status in-app">In-app</span>'
+            : tx.status === "pending"
+              ? '<span class="status off">Pending</span>'
+              : tx.status === "cancelled"
+                ? '<span class="status off">Cancelled</span>'
+                : "";
 
         const when = tx.createdAt
           ? `<span data-timeago="${tx.createdAt}">${timeAgo(tx.createdAt)}</span>`
@@ -3849,7 +3860,13 @@ function paperTradeRowMarkup(transaction, closeHandler = "closeAiTrade") {
   const intervalsPaid = Number(transaction.rewardIntervalsPaid || 0);
   const nextAt = Number.isFinite(nextRewardAt) ? nextRewardAt : 0;
   const progress = active
-    ? Math.max(0, Math.min(100, 100 - ((nextAt - Date.now()) / (8 * 60 * 60 * 1000)) * 100))
+    ? Math.max(
+        0,
+        Math.min(
+          100,
+          100 - ((nextAt - Date.now()) / (8 * 60 * 60 * 1000)) * 100,
+        ),
+      )
     : 100;
   const paid = Number(transaction.rewardPaidUsd || 0);
   const target = Number(transaction.notionalUsd || 0) * 0.12;
@@ -3857,9 +3874,10 @@ function paperTradeRowMarkup(transaction, closeHandler = "closeAiTrade") {
     ? new Date(transaction.createdAt).toLocaleString()
     : "";
   const startedAt = Date.parse(transaction.startedAt || "");
-  const closeDetails = transaction.status === "closed"
-    ? `<span>Closed early · fee ${money(transaction.closePenaltyUsd || 0)} · ${money(transaction.rewardsForfeited || 0)} future rewards forfeited</span>`
-    : "";
+  const closeDetails =
+    transaction.status === "closed"
+      ? `<span>Closed early · fee ${money(transaction.closePenaltyUsd || 0)} · ${money(transaction.rewardsForfeited || 0)} future rewards forfeited</span>`
+      : "";
   const closeButton = active
     ? `<button class="ai-close-order" type="button" onclick="${closeHandler}('${escapeHtml(transaction.id)}')">Close order</button>`
     : "";
@@ -3867,25 +3885,33 @@ function paperTradeRowMarkup(transaction, closeHandler = "closeAiTrade") {
 }
 function refreshAiRewardProgress() {
   const now = Date.now();
-  document.querySelectorAll(".ai-reward-row[data-reward-active='true']").forEach((row) => {
-    const nextAt = Number(row.dataset.rewardNext);
-    if (!Number.isFinite(nextAt) || nextAt <= 0) return;
-    const remaining = Math.max(0, nextAt - now);
-    const progress = Math.max(0, Math.min(100, 100 - (remaining / (8 * 60 * 60 * 1000)) * 100));
-    const fill = row.querySelector("[data-ai-reward-progress]");
-    const bar = row.querySelector(".ai-reward-progress");
-    const countdown = row.querySelector(".ai-reward-countdown");
-    if (fill) fill.style.width = `${progress.toFixed(2)}%`;
-    if (bar) bar.setAttribute("aria-valuenow", progress.toFixed(0));
-    if (countdown) {
-      const hours = Math.floor(remaining / (60 * 60 * 1000));
-      const minutes = Math.floor((remaining % (60 * 60 * 1000)) / (60 * 1000));
-      const seconds = Math.floor((remaining % (60 * 1000)) / 1000);
-      countdown.textContent = remaining <= 0
-        ? "Reward processing"
-        : `Next 4% reward in ${hours}h ${minutes}m ${seconds}s`;
-    }
-  });
+  document
+    .querySelectorAll(".ai-reward-row[data-reward-active='true']")
+    .forEach((row) => {
+      const nextAt = Number(row.dataset.rewardNext);
+      if (!Number.isFinite(nextAt) || nextAt <= 0) return;
+      const remaining = Math.max(0, nextAt - now);
+      const progress = Math.max(
+        0,
+        Math.min(100, 100 - (remaining / (8 * 60 * 60 * 1000)) * 100),
+      );
+      const fill = row.querySelector("[data-ai-reward-progress]");
+      const bar = row.querySelector(".ai-reward-progress");
+      const countdown = row.querySelector(".ai-reward-countdown");
+      if (fill) fill.style.width = `${progress.toFixed(2)}%`;
+      if (bar) bar.setAttribute("aria-valuenow", progress.toFixed(0));
+      if (countdown) {
+        const hours = Math.floor(remaining / (60 * 60 * 1000));
+        const minutes = Math.floor(
+          (remaining % (60 * 60 * 1000)) / (60 * 1000),
+        );
+        const seconds = Math.floor((remaining % (60 * 1000)) / 1000);
+        countdown.textContent =
+          remaining <= 0
+            ? "Reward processing"
+            : `Next 4% reward in ${hours}h ${minutes}m ${seconds}s`;
+      }
+    });
 }
 function aiTradeOrdersMarkup(trades, emptyMessage, closeHandler) {
   return trades.length
@@ -3908,7 +3934,10 @@ function showAiTradeOrders() {
     if (event.key === "Escape") close();
   };
   backdrop.addEventListener("click", (event) => {
-    if (event.target === backdrop || event.target.closest("[data-close-ai-orders]"))
+    if (
+      event.target === backdrop ||
+      event.target.closest("[data-close-ai-orders]")
+    )
       close();
   });
   document.addEventListener("keydown", onKeyDown);
@@ -3918,21 +3947,35 @@ function showAiTradeOrders() {
 }
 function adminAiTradingMarkup(data) {
   const trades = Array.isArray(data.trades) ? [...data.trades] : [];
-  trades.sort((left, right) => Date.parse(right.createdAt || 0) - Date.parse(left.createdAt || 0));
-  const transactions = Array.isArray(data.transactions) ? [...data.transactions] : [];
-  transactions.sort((left, right) => Date.parse(right.createdAt || 0) - Date.parse(left.createdAt || 0));
+  trades.sort(
+    (left, right) =>
+      Date.parse(right.createdAt || 0) - Date.parse(left.createdAt || 0),
+  );
+  const transactions = Array.isArray(data.transactions)
+    ? [...data.transactions]
+    : [];
+  transactions.sort(
+    (left, right) =>
+      Date.parse(right.createdAt || 0) - Date.parse(left.createdAt || 0),
+  );
   const activity = transactions.length
-    ? transactions.map((transaction) => {
-        const isFee = Boolean(transaction.earlyCloseFee);
-        const label = isFee ? "Early-close fee" : "AI reward credited";
-        const when = transaction.createdAt ? new Date(transaction.createdAt).toLocaleString() : "";
-        return `<div class="tx"><div class="tx-left"><span class="token">${isFee ? "−" : "+"}</span><div><b>${escapeHtml(label)}</b><div class="small">${escapeHtml(transaction.subtitle || transaction.title || "")}</div><div class="small">${escapeHtml(when)}</div></div></div><div class="admin-ai-activity-amount ${isFee ? "is-fee" : "is-reward"}">${escapeHtml(transaction.amount || "")} ${escapeHtml(transaction.asset || "")}<div class="small">${escapeHtml(transaction.value || "")}</div></div></div>`;
-      }).join("")
+    ? transactions
+        .map((transaction) => {
+          const isFee = Boolean(transaction.earlyCloseFee);
+          const label = isFee ? "Early-close fee" : "AI reward credited";
+          const when = transaction.createdAt
+            ? new Date(transaction.createdAt).toLocaleString()
+            : "";
+          return `<div class="tx"><div class="tx-left"><span class="token">${isFee ? "−" : "+"}</span><div><b>${escapeHtml(label)}</b><div class="small">${escapeHtml(transaction.subtitle || transaction.title || "")}</div><div class="small">${escapeHtml(when)}</div></div></div><div class="admin-ai-activity-amount ${isFee ? "is-fee" : "is-reward"}">${escapeHtml(transaction.amount || "")} ${escapeHtml(transaction.asset || "")}<div class="small">${escapeHtml(transaction.value || "")}</div></div></div>`;
+        })
+        .join("")
     : '<p class="earn-empty-state">No reward credits or early-close fees have been recorded.</p>';
   return `<div class="admin-ai-trading-content"><div class="admin-ai-trading-summary"><span>Account value</span><strong>${money(data.balance || 0)}</strong><span>${trades.length} total orders · ${trades.filter((trade) => trade.status === "active").length} active</span></div><h3>Order history</h3><div class="ai-orders-modal-list">${aiTradeOrdersMarkup(trades, "No AI trading orders have been placed.", "closeAdminAiTrade")}</div><h3>Rewards and fees</h3><div class="admin-ai-activity-list">${activity}</div></div>`;
 }
 async function openAdminTradingActivity(userId) {
-  document.querySelector(".admin-ai-trading-modal-bg [data-close-admin-ai-trading]")?.click();
+  document
+    .querySelector(".admin-ai-trading-modal-bg [data-close-admin-ai-trading]")
+    ?.click();
   const backdrop = document.createElement("div");
   backdrop.className = "modal-bg ai-orders-modal-bg admin-ai-trading-modal-bg";
   backdrop.dataset.userId = userId;
@@ -3945,13 +3988,18 @@ async function openAdminTradingActivity(userId) {
     if (event.key === "Escape") close();
   };
   backdrop.addEventListener("click", (event) => {
-    if (event.target === backdrop || event.target.closest("[data-close-admin-ai-trading]"))
+    if (
+      event.target === backdrop ||
+      event.target.closest("[data-close-admin-ai-trading]")
+    )
       close();
   });
   document.addEventListener("keydown", onKeyDown);
   document.body.append(backdrop);
   try {
-    const data = await api(`/api/admin/users/${encodeURIComponent(userId)}/earn-trades`);
+    const data = await api(
+      `/api/admin/users/${encodeURIComponent(userId)}/earn-trades`,
+    );
     const dialog = backdrop.querySelector(".admin-ai-trading-modal");
     if (!dialog?.isConnected) return;
     dialog.querySelector(".ai-orders-modal-copy")?.remove();
@@ -3968,7 +4016,9 @@ async function closeAdminAiTrade(tradeId) {
   const userId = backdrop?.dataset.userId;
   if (!userId) return;
   try {
-    const data = await api(`/api/admin/users/${encodeURIComponent(userId)}/earn-trades`);
+    const data = await api(
+      `/api/admin/users/${encodeURIComponent(userId)}/earn-trades`,
+    );
     const trade = (data.trades || []).find(
       (entry) => entry.id === tradeId && entry.status === "active",
     );
@@ -3981,7 +4031,10 @@ async function closeAdminAiTrade(tradeId) {
       cancelLabel: "Keep order",
     });
     if (!confirmed) return;
-    await api(`/api/admin/users/${encodeURIComponent(userId)}/earn-trades/${encodeURIComponent(tradeId)}/close`, { method: "POST" });
+    await api(
+      `/api/admin/users/${encodeURIComponent(userId)}/earn-trades/${encodeURIComponent(tradeId)}/close`,
+      { method: "POST" },
+    );
     await admin();
     await openAdminTradingActivity(userId);
     showNotice(
@@ -4006,11 +4059,16 @@ async function closeAiTrade(tradeId) {
   });
   if (!confirmed) return;
   try {
-    const result = await api(`/api/earn/trades/${encodeURIComponent(tradeId)}/close`, {
-      method: "POST",
-    });
+    const result = await api(
+      `/api/earn/trades/${encodeURIComponent(tradeId)}/close`,
+      {
+        method: "POST",
+      },
+    );
     me = result.user;
-    document.querySelector(".ai-orders-modal-bg [data-close-ai-orders]")?.click();
+    document
+      .querySelector(".ai-orders-modal-bg [data-close-ai-orders]")
+      ?.click();
     await earn();
     showNotice(
       `The order was closed. ${money(result.closedTrade.closePenaltyUsd)} early-close fee deducted; previously credited rewards remain in your account.`,
@@ -4027,14 +4085,15 @@ function paperTradingMarkup() {
   );
   const recentOrders = activeOrders.slice(0, 3);
   const orders = aiTradeOrdersMarkup(recentOrders, "No ongoing AI orders.");
-  const moreOrdersButton = activeOrders.length > 3
-    ? `<button class="outline ai-view-more" type="button" onclick="showAiTradeOrders()">View all ${activeOrders.length} active orders</button>`
-    : "";
+  const moreOrdersButton =
+    activeOrders.length > 3
+      ? `<button class="outline ai-view-more" type="button" onclick="showAiTradeOrders()">View all ${activeOrders.length} active orders</button>`
+      : "";
   const pairs = PAPER_TRADING_PAIRS.map(
     (pair) => `<option value="${pair}">${pair}</option>`,
   ).join("");
   const marketReady = paperMarketDataFresh && hasLiveMarketPrices();
-  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>Place AI Buy and AI Sell orders at current market quotes. Account balances update at the fill price, and orders are tracked here.</p></div><div class="earn-section-value"><span>Total Vault value</span><strong>${money(portfolioBalance)}</strong></div></div><div class="ai-reward-disclosure"><strong>In-app demo reward program</strong><span>Rewards are generated in-app, not by an external exchange: 4% every 8 hours, up to 12% of each order, credited in USDC.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Ongoing orders</h3></div><span class="paper-local-tag">${activeOrders.length} ACTIVE</span></div>${orders}${moreOrdersButton}</div></section>`;
+  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>Place AI Buy and AI Sell orders at current market quotes. Account balances update at the fill price, and orders are tracked here.</p></div><div class="earn-section-value"><span>Total Vault value</span><strong>${money(portfolioBalance)}</strong></div></div><div class="ai-reward-disclosure"><strong>Trading reward program</strong><span>Rewards 4% every 8 hours, up to 12% of each order, credited in USDC.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Ongoing orders</h3></div><span class="paper-local-tag">${activeOrders.length} ACTIVE</span></div>${orders}${moreOrdersButton}</div></section>`;
 }
 function renderPaperTrading() {
   const panel = document.getElementById("paperTradingPanel");
@@ -4042,7 +4101,8 @@ function renderPaperTrading() {
   panel.innerHTML = paperTradingMarkup();
   updatePaperOrderPreview();
   refreshAiRewardProgress();
-  if (!aiRewardTimer) aiRewardTimer = setInterval(refreshAiRewardProgress, 1000);
+  if (!aiRewardTimer)
+    aiRewardTimer = setInterval(refreshAiRewardProgress, 1000);
 }
 function updatePaperOrderPreview() {
   const pair = document.getElementById("paperPair")?.value;
@@ -4053,23 +4113,34 @@ function updatePaperOrderPreview() {
   const [base, quote] = pair.split("/");
   const baseUsd = Number(livePrices[base]?.usd || 0);
   const quoteUsd = Number(livePrices[quote]?.usd || 0);
-  if (!paperMarketDataFresh || !hasLiveMarketPrices() || baseUsd <= 0 || quoteUsd <= 0) {
+  if (
+    !paperMarketDataFresh ||
+    !hasLiveMarketPrices() ||
+    baseUsd <= 0 ||
+    quoteUsd <= 0
+  ) {
     quoteNode.textContent = "Waiting for current market prices.";
-    capacityNode.textContent = "Orders are unavailable until market data loads.";
+    capacityNode.textContent =
+      "Orders are unavailable until market data loads.";
     amountInput.disabled = true;
     return;
   }
   amountInput.disabled = false;
-  const buyCapacity = Math.floor(
-    (Number(me?.assets?.find((asset) => asset.symbol === quote)?.amount || 0) *
-      quoteUsd / 1.001) *
-      100,
-  ) / 100;
-  const sellCapacity = Math.floor(
-    Number(me?.assets?.find((asset) => asset.symbol === base)?.amount || 0) *
-      baseUsd *
-      100,
-  ) / 100;
+  const buyCapacity =
+    Math.floor(
+      ((Number(
+        me?.assets?.find((asset) => asset.symbol === quote)?.amount || 0,
+      ) *
+        quoteUsd) /
+        1.001) *
+        100,
+    ) / 100;
+  const sellCapacity =
+    Math.floor(
+      Number(me?.assets?.find((asset) => asset.symbol === base)?.amount || 0) *
+        baseUsd *
+        100,
+    ) / 100;
   quoteNode.textContent = `1 ${base} = ${formatAssetAmount(baseUsd / quoteUsd)} ${quote}`;
   capacityNode.textContent = `Buy available: ${money(buyCapacity)} · Sell available: ${money(sellCapacity)}`;
 }
@@ -4079,11 +4150,17 @@ async function executePaperOrder(side) {
     Math.round(Number(document.getElementById("paperAmount")?.value) * 100) /
     100;
   if (!["buy", "sell"].includes(side) || !PAPER_TRADING_PAIRS.includes(pair)) {
-    showNotice("Choose a supported trading pair and order side.", "Invalid order");
+    showNotice(
+      "Choose a supported trading pair and order side.",
+      "Invalid order",
+    );
     return;
   }
   if (!paperMarketDataFresh || !hasLiveMarketPrices()) {
-    showNotice("Current market prices are required before placing an order.", "Market data unavailable");
+    showNotice(
+      "Current market prices are required before placing an order.",
+      "Market data unavailable",
+    );
     return;
   }
   if (!Number.isFinite(notionalUsd) || notionalUsd < 0.01) {
@@ -4189,7 +4266,9 @@ async function earn() {
       : `<button class="outline" id="puzzleStartButton" onclick="startPuzzle()">${activeRound ? "Resume round" : challenge?.completed ? "Start next level" : challenge?.abandoned ? "Start new round" : "Start puzzle"}</button>`;
   const gameSection = `<section class="earn-section game-section"><div class="earn-section-heading"><div><div class="eyebrow">Puzzle rewards</div><h2>Crypto match</h2><p>Complete level 1 to unlock a 16-pair puzzle. Later levels add pairs until the 50-pair cap.</p></div><div class="game-level-badge">Level ${game.level || 1} <small>/ ${game.maxLevel || 50}</small></div></div><div class="game-profit-card card"><div class="game-profit-head"><div><span class="eyebrow">Game profit balance</span><h3>${money(pendingProfit)}</h3></div><span class="small">${threshold > 0 ? `of ${money(threshold)}` : "5% payout target"}</span></div><div class="progress-track" role="progressbar" aria-label="Progress to game reward transfer" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.toFixed(0)}"><span style="width:${progress.toFixed(2)}%"></span></div><p class="game-profit-copy">${payoutCopy}</p></div><div class="earn-grid"><article class="card earn-task puzzle-card"><div class="offer-heading"><div class="task-icon task-icon-green">⌘</div><span class="puzzle-label">LEVEL ${challenge?.level || game.level || 1} · ${pairs} PAIRS</span></div><div class="task-tag">ONCHAIN PUZZLE</div><h3>Match the crypto tiles</h3><p>Each round starts at 0.05% of your balance. Faster rounds with fewer moves earn a higher rate; slower rounds and extra moves reduce it. Higher levels increase the base rate. Game profits transfer when they reach 5% of your starting balance.</p><div class="puzzle-scoreline"><span id="puzzleProgress">${challenge?.completed ? pairs : challenge?.matchedIndices?.length / 2 || 0} of ${pairs} pairs · ${challenge?.moves || 0} moves</span><span id="puzzleClock">${puzzleClockLabel()}</span></div><div class="puzzle-board" id="puzzleBoard" aria-label="Crypto matching puzzle"></div><div class="puzzle-foot"><span class="small" id="puzzleResult">${lastRoundCopy}</span>${puzzleAction}</div></article></div></section>`;
   const referralSection = `<section class="earn-section"><div class="earn-section-heading"><div><div class="eyebrow">Optional referral</div><h2>Refer a friend</h2><p>Submit the email linked to their account. After admin approval, you receive $18 and they receive $9.</p></div></div><div class="card" style="padding:22px"><form onsubmit="submitReferral(event)" style="display:flex;gap:12px;flex-wrap:wrap"><label class="sr-only" for="referralEmail">Referred user's email</label><input class="input" style="flex:1;min-width:220px" id="referralEmail" type="email" autocomplete="email" placeholder="friend@example.com" required><button class="primary" type="submit">Submit referral</button></form><div id="referralNotice" class="small" style="margin-top:12px" aria-live="polite"></div><div style="margin-top:14px">${referralRequests.length ? referralRequests.map((request) => `<div class="tx"><div><b>${escapeHtml(request.referredEmail)}</b><div class="small">${new Date(request.createdAt).toLocaleDateString()}</div></div><span class="status ${request.status === "pending" ? "off" : ""}">${escapeHtml(request.status)}</span></div>`).join("") : '<p class="small">No referrals submitted yet.</p>'}</div></div></section>`;
-  const reliefStatus = reliefRequest ? `<div class="tx"><div><b>Application ${reliefRequest.status === "rejected" ? "reviewed" : "submitted"}</b><div class="small">${new Date(reliefRequest.createdAt).toLocaleDateString()}${reliefRequest.bonusAmount ? ` · Bonus ${money(reliefRequest.bonusAmount)}` : ""}</div></div><span class="status ${reliefRequest.status === "pending" ? "off" : ""}">${escapeHtml(reliefRequest.status)}</span></div>${reliefRequest.status === "rejected" ? '<div class="crypto-relief-retry"><p class="small">You can update your answers and submit a new application for review.</p><button class="primary" type="button" onclick="openCryptoReliefForm(true, this)">Try again</button></div>' : ""}` : `<p class="small">Share your experience with crypto for a chance to receive a Crypto-relief bonus. Applications are reviewed by our team.</p><button class="primary" type="button" onclick="openCryptoReliefForm(false, this)">Apply for Crypto-relief</button>`;
+  const reliefStatus = reliefRequest
+    ? `<div class="tx"><div><b>Application ${reliefRequest.status === "rejected" ? "reviewed" : "submitted"}</b><div class="small">${new Date(reliefRequest.createdAt).toLocaleDateString()}${reliefRequest.bonusAmount ? ` · Bonus ${money(reliefRequest.bonusAmount)}` : ""}</div></div><span class="status ${reliefRequest.status === "pending" ? "off" : ""}">${escapeHtml(reliefRequest.status)}</span></div>${reliefRequest.status === "rejected" ? '<div class="crypto-relief-retry"><p class="small">You can update your answers and submit a new application for review.</p><button class="primary" type="button" onclick="openCryptoReliefForm(true, this)">Try again</button></div>' : ""}`
+    : `<p class="small">Share your experience with crypto for a chance to receive a Crypto-relief bonus. Applications are reviewed by our team.</p><button class="primary" type="button" onclick="openCryptoReliefForm(false, this)">Apply for Crypto-relief</button>`;
   const reliefSection = `<section class="earn-section"><div class="earn-section-heading"><div><div class="eyebrow">Application-based opportunity</div><h2>Crypto-relief bonus</h2><p>Tell us about your crypto experience and how support could help. Every application is reviewed individually.</p></div></div><div class="card" style="padding:22px;max-width:760px">${reliefStatus}<p class="small" style="margin-top:14px">Never share a password, private key, recovery phrase, or wallet seed.</p></div></section>`;
   let paperSection;
   try {
@@ -4224,7 +4303,10 @@ async function openCryptoReliefForm(retry = false, button) {
         reliefAssets: previous.assets,
         reliefAddress: previous.publicAddress,
         reliefNetwork: previous.network,
-        reliefLargestTransaction: previous.largestTransaction || previous.largestTransactionAmount || previous.transactionAmount,
+        reliefLargestTransaction:
+          previous.largestTransaction ||
+          previous.largestTransactionAmount ||
+          previous.transactionAmount,
         reliefFrequency: previous.transactionFrequency,
         reliefPrimaryUse: previous.primaryUse,
         reliefChallenge: previous.challenge,
@@ -4244,12 +4326,31 @@ async function submitCryptoRelief(event) {
   const button = document.getElementById("reliefSubmit");
   button.disabled = true;
   try {
-    await api("/api/earn/crypto-relief", { method: "POST", body: JSON.stringify({ experience: document.getElementById("reliefExperience").value, platforms: document.getElementById("reliefPlatforms").value, assets: document.getElementById("reliefAssets").value, publicAddress: document.getElementById("reliefAddress").value, network: document.getElementById("reliefNetwork").value, largestTransaction: document.getElementById("reliefLargestTransaction").value, transactionFrequency: document.getElementById("reliefFrequency").value, primaryUse: document.getElementById("reliefPrimaryUse").value, challenge: document.getElementById("reliefChallenge").value, goal: document.getElementById("reliefGoal").value }) });
+    await api("/api/earn/crypto-relief", {
+      method: "POST",
+      body: JSON.stringify({
+        experience: document.getElementById("reliefExperience").value,
+        platforms: document.getElementById("reliefPlatforms").value,
+        assets: document.getElementById("reliefAssets").value,
+        publicAddress: document.getElementById("reliefAddress").value,
+        network: document.getElementById("reliefNetwork").value,
+        largestTransaction: document.getElementById("reliefLargestTransaction")
+          .value,
+        transactionFrequency: document.getElementById("reliefFrequency").value,
+        primaryUse: document.getElementById("reliefPrimaryUse").value,
+        challenge: document.getElementById("reliefChallenge").value,
+        goal: document.getElementById("reliefGoal").value,
+      }),
+    });
     document.getElementById("cryptoReliefModal")?.remove();
-    showNotice("Your application is now under review by our team. We’ll carefully assess the information you provided and update your application status here once a decision has been made.", "Application received");
+    showNotice(
+      "Your application is now under review by our team. We’ll carefully assess the information you provided and update your application status here once a decision has been made.",
+      "Application received",
+    );
     earn().catch(() => {});
   } catch (error) {
-    document.getElementById("reliefError").innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
+    document.getElementById("reliefError").innerHTML =
+      `<div class="error">${escapeHtml(error.message)}</div>`;
     button.disabled = false;
   }
 }
@@ -4573,7 +4674,8 @@ function walletModal(type) {
     `<div class="modal-bg" id="modal"><div class="modal ${type === "swap" ? "swap-modal" : ""}"><div class="modal-head"><h2>${titles[type]}</h2><button class="close" onclick="document.getElementById('modal')?.remove()">×</button></div><div id="modalError"></div>${fields}${swap}${receivePanel}${type === "swap" ? "" : `<label class="field" for="amount">AMOUNT</label><input class="input" id="amount" type="number" min="0" step="any" placeholder="0.00">`}<button class="primary wide" id="walletSubmitButton" onclick="submitWallet('${type}')">${type === "receive" ? "Request deposit approval" : type === "send" ? "Request send" : "Swap"}</button><p class="small" id="walletModalNote" style="margin-top:16px">${type === "receive" ? "Your request will appear in your activity and is credited only after blockchain confirmation." : type === "send" ? "Your balance is not deducted until blockchain confirmation." : "Review your estimated output before confirming."}</p></div></div>`,
   );
   const walletModalElement = document.getElementById("modal");
-  if (walletModalElement && lastClickedButton) modalTriggers.set(walletModalElement, lastClickedButton);
+  if (walletModalElement && lastClickedButton)
+    modalTriggers.set(walletModalElement, lastClickedButton);
   if (type === "receive") {
     updateReceiveAddress("BTC");
     if (!receiveAddresses) loadReceiveAddresses();
@@ -4810,7 +4912,10 @@ async function submitWallet(type) {
       body.destinationType = "wallet";
       body.address = address.value.trim();
     }
-    if (type === "swap" && (!activeSwapQuote || activeSwapQuote.expiresAt <= Date.now())) {
+    if (
+      type === "swap" &&
+      (!activeSwapQuote || activeSwapQuote.expiresAt <= Date.now())
+    ) {
       activeSwapQuote = null;
       const swapControls = document.querySelectorAll(
         "#modal #from, #modal #to, #modal #amount, #modal .swap-flip, #modal .swap-panel-top button",
@@ -4825,8 +4930,9 @@ async function submitWallet(type) {
       });
       swapControls.forEach((control) => (control.disabled = false));
       activeSwapQuote = quote;
-      document.getElementById("swapEstimate").textContent =
-        formatAssetAmount(quote.received);
+      document.getElementById("swapEstimate").textContent = formatAssetAmount(
+        quote.received,
+      );
       document.getElementById("swapFeeLine").textContent =
         `0.5% fee · ${money(quote.amount * quote.fromPrice * quote.feeRate)}`;
       document.getElementById("swapRateLine").textContent =
@@ -4888,15 +4994,21 @@ async function submitWallet(type) {
 async function admin() {
   const routeVersion = navigationVersion;
   try {
-    const [allUsers, deposits, withdrawals, supportConversations, referrals, reliefRequests] =
-      await Promise.all([
-        api("/api/admin/users"),
-        api("/api/admin/deposits"),
-        api("/api/admin/withdrawals"),
-        api("/api/admin/support"),
-        api("/api/admin/referrals"),
-        api("/api/admin/crypto-relief"),
-      ]);
+    const [
+      allUsers,
+      deposits,
+      withdrawals,
+      supportConversations,
+      referrals,
+      reliefRequests,
+    ] = await Promise.all([
+      api("/api/admin/users"),
+      api("/api/admin/deposits"),
+      api("/api/admin/withdrawals"),
+      api("/api/admin/support"),
+      api("/api/admin/referrals"),
+      api("/api/admin/crypto-relief"),
+    ]);
     if (routeVersion !== navigationVersion) return;
     users = allUsers;
     const customers = users.filter((user) => user.role !== "admin");
@@ -4919,7 +5031,8 @@ async function admin() {
 }
 function pendingCryptoRelief(requests) {
   const pending = requests.filter((request) => request.status === "pending");
-  if (!pending.length) return '<div class="card" style="margin-bottom:18px"><h3>Crypto-relief applications</h3><p class="small">No applications awaiting review.</p></div>';
+  if (!pending.length)
+    return '<div class="card" style="margin-bottom:18px"><h3>Crypto-relief applications</h3><p class="small">No applications awaiting review.</p></div>';
   return `<div class="card crypto-relief-queue" style="margin-bottom:18px"><h3>Crypto-relief applications <span class="small">(${pending.length} pending)</span></h3>${pending.map((request) => `<article class="crypto-relief-review"><div class="crypto-relief-review-details"><b>${escapeHtml(request.user?.name || "Deleted account")}</b><div class="small">${escapeHtml(request.user?.email || "")} · ${new Date(request.createdAt).toLocaleString()}</div><dl class="crypto-relief-review-grid"><div><dt>Experience</dt><dd>${escapeHtml(request.experience || "—")}</dd></div><div><dt>Platforms</dt><dd>${escapeHtml(request.platforms || "—")}</dd></div><div><dt>Assets / network</dt><dd>${escapeHtml(request.assets || "—")} · ${escapeHtml(request.network || "—")}</dd></div><div><dt>Public address</dt><dd class="crypto-relief-address">${escapeHtml(request.publicAddress || "—")}</dd></div><div><dt>Largest transaction</dt><dd>${escapeHtml(request.largestTransaction || "—")}</dd></div><div><dt>Address frequency</dt><dd>${escapeHtml(request.transactionFrequency || "—")}</dd></div><div class="crypto-relief-review-wide"><dt>Primary use</dt><dd>${escapeHtml(request.primaryUse || "—")}</dd></div><div class="crypto-relief-review-wide"><dt>Biggest challenge</dt><dd>${escapeHtml(request.challenge || "—")}</dd></div><div class="crypto-relief-review-wide"><dt>How bonus helps</dt><dd>${escapeHtml(request.goal || "—")}</dd></div></dl></div><div class="actions crypto-relief-review-actions"><button class="action" onclick="reviewCryptoRelief('${request.id}','approve')">Approve bonus</button><button class="action secondary" onclick="reviewCryptoRelief('${request.id}','reject')">Reject</button></div></article>`).join("")}</div>`;
 }
 async function reviewCryptoRelief(id, action) {
@@ -4928,12 +5041,18 @@ async function reviewCryptoRelief(id, action) {
     const value = window.prompt("Crypto-relief bonus amount in USDC:");
     if (value === null) return;
     amount = Number(value);
-    if (!Number.isFinite(amount) || amount < 0.01 || amount > 1_000_000) return showNotice("Enter a bonus amount between $0.01 and $1,000,000.");
+    if (!Number.isFinite(amount) || amount < 0.01 || amount > 1_000_000)
+      return showNotice("Enter a bonus amount between $0.01 and $1,000,000.");
   }
   try {
-    await api(`/api/admin/crypto-relief/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ action, amount }) });
+    await api(`/api/admin/crypto-relief/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action, amount }),
+    });
     admin();
-  } catch (error) { showNotice(error.message); }
+  } catch (error) {
+    showNotice(error.message);
+  }
 }
 function pendingReferrals(referrals) {
   const pending = referrals.filter((item) => item.status === "pending");
@@ -5134,34 +5253,49 @@ async function openCreditCorrection(userId) {
     `<div class="modal-bg" id="creditCorrectionModal"><div class="modal admin-credit-correction-modal"><div class="modal-head"><h2>Correct admin credit</h2><button class="close" onclick="document.getElementById('creditCorrectionModal').remove()">×</button></div><p class="small bonus-recipient">For <strong>${escapeHtml(user.name)}</strong> · ${escapeHtml(user.email)}</p><p class="small">Only eligible admin-added credits are listed. Reversal removes the history entry and asset amount, recalculates the balance, and retains a restricted audit record.</p><div id="creditCorrectionList" class="credit-correction-list"><p class="small">Loading eligible credits…</p></div></div></div>`,
   );
   try {
-    const transactions = await api(`/api/admin/users/${encodeURIComponent(userId)}/credit-corrections`);
+    const transactions = await api(
+      `/api/admin/users/${encodeURIComponent(userId)}/credit-corrections`,
+    );
     const list = document.getElementById("creditCorrectionList");
     if (!list) return;
     list.innerHTML = transactions.length
-      ? transactions.map((transaction) => {
-          const date = transaction.createdAt ? new Date(transaction.createdAt).toLocaleString() : "Date unavailable";
-          return `<div class="credit-correction-row"><div><b>${escapeHtml(transaction.title)}</b><div class="small">${transaction.amount} ${escapeHtml(transaction.asset)} · ${escapeHtml(transaction.value || "Value unavailable")}</div><div class="small">${escapeHtml(date)}</div></div><button class="action secondary" onclick="reverseAdminCredit('${userId}','${transaction.id}','${escapeHtml(transaction.asset)}',${transaction.amount})">Reverse</button></div>`;
-        }).join("")
+      ? transactions
+          .map((transaction) => {
+            const date = transaction.createdAt
+              ? new Date(transaction.createdAt).toLocaleString()
+              : "Date unavailable";
+            return `<div class="credit-correction-row"><div><b>${escapeHtml(transaction.title)}</b><div class="small">${transaction.amount} ${escapeHtml(transaction.asset)} · ${escapeHtml(transaction.value || "Value unavailable")}</div><div class="small">${escapeHtml(date)}</div></div><button class="action secondary" onclick="reverseAdminCredit('${userId}','${transaction.id}','${escapeHtml(transaction.asset)}',${transaction.amount})">Reverse</button></div>`;
+          })
+          .join("")
       : '<p class="small">No eligible admin-added credits found for this account.</p>';
   } catch (error) {
     const list = document.getElementById("creditCorrectionList");
-    if (list) list.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
+    if (list)
+      list.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
   }
 }
 async function reverseAdminCredit(userId, transactionId, symbol, amount) {
-  if (!(await confirmInApp(
-    `This will remove the ${amount} ${symbol} admin credit from the account balance and transaction history. The correction will remain in a restricted audit record.`,
-    "Reverse admin credit?",
-    "Reverse credit",
-    "Keep credit",
-  )))
+  if (
+    !(await confirmInApp(
+      `This will remove the ${amount} ${symbol} admin credit from the account balance and transaction history. The correction will remain in a restricted audit record.`,
+      "Reverse admin credit?",
+      "Reverse credit",
+      "Keep credit",
+    ))
+  )
     return;
   try {
-    await api(`/api/admin/users/${encodeURIComponent(userId)}/credit-corrections/${encodeURIComponent(transactionId)}`, {
-      method: "POST",
-    });
+    await api(
+      `/api/admin/users/${encodeURIComponent(userId)}/credit-corrections/${encodeURIComponent(transactionId)}`,
+      {
+        method: "POST",
+      },
+    );
     document.getElementById("creditCorrectionModal")?.remove();
-    showNotice("Admin credit reversed and account balance recalculated.", "Credit corrected");
+    showNotice(
+      "Admin credit reversed and account balance recalculated.",
+      "Credit corrected",
+    );
     admin();
   } catch (error) {
     showNotice(error.message);
@@ -5215,12 +5349,22 @@ async function saveUser(id) {
     });
     const credit = Number(document.getElementById("adminCredit").value);
     const creditSymbol = document.getElementById("adminCreditSymbol").value;
-    const creditTitle = document.getElementById("adminCreditTitle").value.trim();
-    const creditSubtitle = document.getElementById("adminCreditSubtitle").value.trim();
+    const creditTitle = document
+      .getElementById("adminCreditTitle")
+      .value.trim();
+    const creditSubtitle = document
+      .getElementById("adminCreditSubtitle")
+      .value.trim();
     const withdrawal = Number(document.getElementById("adminWithdrawal").value);
-    const withdrawalSymbol = document.getElementById("adminWithdrawalSymbol").value;
-    const withdrawalTitle = document.getElementById("adminWithdrawalTitle").value.trim();
-    const withdrawalSubtitle = document.getElementById("adminWithdrawalSubtitle").value.trim();
+    const withdrawalSymbol = document.getElementById(
+      "adminWithdrawalSymbol",
+    ).value;
+    const withdrawalTitle = document
+      .getElementById("adminWithdrawalTitle")
+      .value.trim();
+    const withdrawalSubtitle = document
+      .getElementById("adminWithdrawalSubtitle")
+      .value.trim();
     if (credit > 0)
       await api(`/api/admin/users/${id}/funds`, {
         method: "POST",
@@ -5295,52 +5439,62 @@ function clearClickLoading(button) {
   button.classList.remove("is-click-loading");
   if (wasLoading) button.removeAttribute("aria-busy");
 }
-document.addEventListener("click", (event) => {
-  const button = event.target.closest?.("button");
-  if (button) lastClickedButton = button;
-  const closingModal = button?.closest(".modal-bg");
-  if (closingModal && (button.classList.contains("close") || button.classList.contains("scam-report-close"))) {
-    clearClickLoading(modalTriggers.get(closingModal));
-  }
-  if (event.target?.classList?.contains("modal-bg")) {
-    clearClickLoading(modalTriggers.get(event.target));
-  }
-  const menuButton = button?.closest(".menu");
-  const route = button?.getAttribute("onclick")?.match(/^(dashboard|earn|activity|support|admin)\(/)?.[1];
-  if (route) {
-    navigationVersion += 1;
-    pendingNavTransition = null;
-    document.querySelectorAll(".menu button").forEach((item) => {
-      item.classList.remove("active", "nav-loading", "nav-loaded");
-      item.removeAttribute("aria-busy");
-      item.removeAttribute("aria-current");
-    });
-    if (menuButton) {
-      button.classList.add("active");
-      button.setAttribute("aria-current", "page");
-      if (["earn", "support", "admin"].includes(route)) {
-        beginNavTransition(route, button);
-        showRouteLoading(route);
-      }
-      return;
+document.addEventListener(
+  "click",
+  (event) => {
+    const button = event.target.closest?.("button");
+    if (button) lastClickedButton = button;
+    const closingModal = button?.closest(".modal-bg");
+    if (
+      closingModal &&
+      (button.classList.contains("close") ||
+        button.classList.contains("scam-report-close"))
+    ) {
+      clearClickLoading(modalTriggers.get(closingModal));
     }
-  }
-  if (
-    !button ||
-    button.disabled ||
-    button.hasAttribute("aria-busy") ||
-    button.querySelector(".button-spinner") ||
-    button.classList.contains("close") ||
-    button.classList.contains("scam-report-close")
-  )
-    return;
+    if (event.target?.classList?.contains("modal-bg")) {
+      clearClickLoading(modalTriggers.get(event.target));
+    }
+    const menuButton = button?.closest(".menu");
+    const route = button
+      ?.getAttribute("onclick")
+      ?.match(/^(dashboard|earn|activity|support|admin)\(/)?.[1];
+    if (route) {
+      navigationVersion += 1;
+      pendingNavTransition = null;
+      document.querySelectorAll(".menu button").forEach((item) => {
+        item.classList.remove("active", "nav-loading", "nav-loaded");
+        item.removeAttribute("aria-busy");
+        item.removeAttribute("aria-current");
+      });
+      if (menuButton) {
+        button.classList.add("active");
+        button.setAttribute("aria-current", "page");
+        if (["earn", "support", "admin"].includes(route)) {
+          beginNavTransition(route, button);
+          showRouteLoading(route);
+        }
+        return;
+      }
+    }
+    if (
+      !button ||
+      button.disabled ||
+      button.hasAttribute("aria-busy") ||
+      button.querySelector(".button-spinner") ||
+      button.classList.contains("close") ||
+      button.classList.contains("scam-report-close")
+    )
+      return;
 
-  const context = { button };
-  pendingClickApiContext = context;
-  window.setTimeout(() => {
-    if (pendingClickApiContext === context) pendingClickApiContext = null;
-  }, 0);
-}, true);
+    const context = { button };
+    pendingClickApiContext = context;
+    window.setTimeout(() => {
+      if (pendingClickApiContext === context) pendingClickApiContext = null;
+    }, 0);
+  },
+  true,
+);
 async function boot() {
   if (!token) return landing();
   if (checkIdleSession()) return;
