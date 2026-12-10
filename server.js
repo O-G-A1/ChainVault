@@ -1650,7 +1650,7 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
 
   const market = await currentMarketPrices();
   if (market.stale)
-    return res.status(503).json({ error: "Live market prices are unavailable. Simulated trading is temporarily disabled." });
+    return res.status(503).json({ error: "Current market prices are unavailable. Spot orders are temporarily disabled." });
   const [base, quote] = pair.split("/");
   const basePrice = Number(market[base]?.usd);
   const quotePrice = Number(market[quote]?.usd);
@@ -1730,8 +1730,8 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
     marketUpdatedAt: market.updatedAt,
   };
   addTransaction(user, {
-    title: `Simulated AI ${side === "buy" ? "Buy" : "Sell"}`,
-    subtitle: `Paper trade only · ${pair} · no external order executed · 0.10% simulated fee`,
+    title: `AI ${side === "buy" ? "Buy" : "Sell"}`,
+    subtitle: `In-app order · ${pair} · no external exchange execution · 0.10% fee`,
     asset: base,
     amount: `${side === "buy" ? "+" : "-"}${baseAmount.toFixed(ASSET_DECIMALS[base])}`,
     value: moneyValue(executedNotionalUsd),

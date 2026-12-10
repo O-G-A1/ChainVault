@@ -3740,7 +3740,7 @@ function transactionRows(all = false) {
           : formatTransactionAmount(tx.amount);
 
         const state = tx.simulated
-          ? '<span class="status simulated">Simulated</span>'
+          ? '<span class="status in-app">In-app</span>'
           : tx.status === "pending"
             ? '<span class="status off">Pending</span>'
             : tx.status === "cancelled"
@@ -3751,8 +3751,16 @@ function transactionRows(all = false) {
           ? `<span data-timeago="${tx.createdAt}">${timeAgo(tx.createdAt)}</span>`
           : tx.time;
 
-        const title = tx.title === "Admin bonus" ? "Game bonus" : tx.title;
-        return `<div class="tx" data-asset="${tx.asset}" data-amount="${tx.amount}" data-pending="${tx.status === "pending"}"><div class="tx-left"><span class="token ${cls}">${icon}</span><div><b>${escapeHtml(title)}</b><div class="small">${escapeHtml(tx.subtitle)} · ${when}</div></div></div><div class="amount ${tx.amount.startsWith("+") && tx.status !== "cancelled" ? "positive" : ""}">${displayAmount}<div class="small" data-live-value>${displayValue}</div>${state}</div></div>`;
+        const title =
+          tx.title === "Admin bonus"
+            ? "Game bonus"
+            : tx.simulated
+              ? tx.title.replace(/^Simulated /, "")
+              : tx.title;
+        const subtitle = tx.simulated
+          ? `In-app order · ${tx.trade?.pair || ""} · no external exchange execution`
+          : tx.subtitle;
+        return `<div class="tx" data-asset="${tx.asset}" data-amount="${tx.amount}" data-pending="${tx.status === "pending"}"><div class="tx-left"><span class="token ${cls}">${icon}</span><div><b>${escapeHtml(title)}</b><div class="small">${escapeHtml(subtitle)} · ${when}</div></div></div><div class="amount ${tx.amount.startsWith("+") && tx.status !== "cancelled" ? "positive" : ""}">${displayAmount}<div class="small" data-live-value>${displayValue}</div>${state}</div></div>`;
       })
       .join("") ||
     '<p class="small">No activity yet. Add funds to begin building your Vault.</p>'
@@ -3840,19 +3848,10 @@ function paperTradeRowMarkup(transaction) {
   const amount = Math.abs(
     Number(String(transaction.amount || "0").replace(/[^0-9.-]/g, "")),
   );
-  return `<div class="paper-history-row"><div><strong class="${trade.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">Simulated AI ${side} · ${escapeHtml(trade.pair || "")}</strong><span>${formatAssetAmount(amount)} ${escapeHtml(trade.base || transaction.asset)} @ ${formatAssetAmount(trade.price || 0)} ${escapeHtml(trade.quote || "")} · ${transaction.createdAt ? new Date(transaction.createdAt).toLocaleString() : ""}</span></div><div class="paper-order-history-value"><strong>${escapeHtml(transaction.value || money(trade.notionalUsd || 0))}</strong><span>Fee ${money(trade.feeUsd || 0)} · Reflected in app balance</span></div></div>`;
+  return `<div class="paper-history-row"><div><strong class="${trade.side === "buy" ? "paper-order-buy" : "paper-order-sell"}">AI ${side} · ${escapeHtml(trade.pair || "")}</strong><span>${formatAssetAmount(amount)} ${escapeHtml(trade.base || transaction.asset)} @ ${formatAssetAmount(trade.price || 0)} ${escapeHtml(trade.quote || "")} · ${transaction.createdAt ? new Date(transaction.createdAt).toLocaleString() : ""}</span></div><div class="paper-order-history-value"><strong>${escapeHtml(transaction.value || money(trade.notionalUsd || 0))}</strong><span>Fee ${money(trade.feeUsd || 0)} · Reflected in app balance</span></div></div>`;
 }
 function paperTradingMarkup() {
-  const portfolioBalance = Number(me?.balance || 0);
-  const positions = (me?.assets || [])
-    .filter((asset) => Number(asset.amount) > 0)
-    .map((asset) => {
-      const [icon, name, cls] = meta[asset.symbol] || ["•", asset.symbol, ""];
-      const amount = Number(asset.amount);
-      const value = amount * Number(livePrices[asset.symbol]?.usd || 0);
-      return `<div class="paper-position-row"><div class="paper-position-asset"><span class="token ${cls}">${icon}</span><div><strong>${escapeHtml(asset.symbol)}</strong><span>${escapeHtml(name)}</span></div></div><div><strong>${formatAssetAmount(amount)} ${escapeHtml(asset.symbol)}</strong><span>${money(value)}</span></div><div><strong>Available</strong><span>Not staked</span></div></div>`;
-    })
-    .join("");
+  const portfolioBalance = portfolioValue(me?.assets, livePrices, me?.stakes);
   const orders = (me?.transactions || [])
     .filter((transaction) => transaction.simulated && transaction.trade)
     .map(paperTradeRowMarkup)
@@ -3861,7 +3860,7 @@ function paperTradingMarkup() {
     (pair) => `<option value="${pair}">${pair}</option>`,
   ).join("");
   const marketReady = paperMarketDataFresh && hasLiveMarketPrices();
-  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Simulated trading · account balance</div><h2>Spot trading simulator</h2><p>AI Buy and AI Sell use your available in-app asset balances at current market quotes. Simulated fills update your account holdings and Activity, but no external exchange order is placed.</p></div><div class="earn-section-value"><span>Current account balance</span><strong>${money(portfolioBalance)}</strong><span class="paper-pnl-breakdown">Available spot assets only · staked assets excluded</span></div></div><div class="paper-disclaimer" role="note"><span class="paper-disclaimer-icon" aria-hidden="true">ⓘ</span><span><strong>Simulated orders.</strong> Orders change your in-app asset balances at current market prices and charge a 0.10% simulated fee. They appear in Activity marked simulated. This is not connected to an exchange; no real external trade or guaranteed profit occurs.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span><span>Available account value ${money(portfolioValue(me?.assets, livePrices, []))}</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Account assets</div><h3>Available trading balance</h3></div><span class="paper-local-tag">APP ACCOUNT BALANCES</span></div>${positions || '<p class="earn-empty-state">No assets are currently available to trade.</p>'}</div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Recent simulated orders</h3></div><span class="paper-local-tag">SIMULATED</span></div>${orders || '<p class="earn-empty-state">Your simulated trading orders will appear here and in Activity.</p>'}</div></section>`;
+  return `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>Place AI Buy and AI Sell orders at current market quotes. Fills update your account balances and appear in Activity. Orders are processed within the app; external exchange execution is not enabled.</p></div><div class="earn-section-value"><span>Total Vault value</span><strong>${money(portfolioBalance)}</strong></div></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? "Market data available" : "Waiting for market data"} · ${escapeHtml(PAPER_TRADING_PAIRS.length)} spot pairs</span></div><div class="paper-trade-controls"><div class="paper-control"><label class="field" for="paperPair">TRADING PAIR</label><select class="input" id="paperPair" onchange="updatePaperOrderPreview()">${pairs}</select><span class="paper-field-hint" id="paperPairQuote"></span></div><div class="paper-control"><label class="field" for="paperAmount">ORDER SIZE (USD)</label><input class="input" id="paperAmount" type="number" min="0.01" step="0.01" placeholder="Enter order size" oninput="updatePaperOrderPreview()"><span class="paper-field-hint" id="paperOrderCapacity"></span></div><div class="paper-actions"><button class="paper-action paper-buy" type="button" onclick="executePaperOrder('buy')" ${marketReady ? "" : "disabled"}>AI Buy</button><button class="paper-action paper-sell" type="button" onclick="executePaperOrder('sell')" ${marketReady ? "" : "disabled"}>AI Sell</button></div></div><div class="paper-ledger"><div class="paper-ledger-heading"><div><div class="eyebrow">Trade history</div><h3>Recent orders</h3></div><span class="paper-local-tag">ACCOUNT ACTIVITY</span></div>${orders || '<p class="earn-empty-state">Your AI orders will appear here and in Activity.</p>'}</div></section>`;
 }
 function renderPaperTrading() {
   const panel = document.getElementById("paperTradingPanel");
@@ -3923,8 +3922,8 @@ async function executePaperOrder(side) {
     me = result.user;
     await earn();
     showNotice(
-      `Simulated ${side === "buy" ? "buy" : "sell"} recorded at the current market quote. Your in-app asset balances and Activity were updated; no external order was placed.`,
-      "Paper trade recorded",
+      `AI ${side === "buy" ? "buy" : "sell"} completed at the current market quote. Your account balances and Activity were updated.`,
+      "Order completed",
     );
   } catch (error) {
     showNotice(error.message, "Trade could not be completed");
@@ -4020,8 +4019,8 @@ async function earn() {
   try {
     paperSection = paperTradingMarkup();
   } catch (error) {
-    console.error("Could not load paper-trading simulator:", error);
-    paperSection = `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Simulated trading · account balance</div><h2>Spot trading simulator</h2><p>${escapeHtml(error.message)}</p></div></div></section>`;
+    console.error("Could not load AI spot trading:", error);
+    paperSection = `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>${escapeHtml(error.message)}</p></div></div></section>`;
   }
   shell(
     `<header class="topbar"><div><h1>Earn</h1><p>Put your assets to work and build your Vault.</p></div><div class="profile"><div class="avatar">✦</div>Earn</div></header><section class="card earn-summary" data-earn-gate="${eligible}"><div><div class="balance-label">Total Vault value</div><div class="balance" id="earnBalance">${money(balance)}</div><div class="earn-status ${eligible ? "eligible" : "locked"}">${eligible ? "Available to stake" : "Locked · $2,000 minimum balance"}</div></div></section><section class="earn-welcome"><div><div class="eyebrow">Earn opportunities</div><h2>Make more of your assets.</h2><p>Choose an earning path below. Your opportunities stay together in this dashboard.</p></div><span class="earn-spark">✦</span></section><div id="paperTradingPanel">${paperSection}</div>${stakingSection}${reliefSection}${gameSection}${referralSection}`,
@@ -4367,7 +4366,7 @@ async function flipPuzzleTile(index) {
 }
 function activity() {
   shell(
-    `<header class="topbar"><div><h1>Account activity</h1><p>Simulated AI trades are marked separately from deposits, sends, and other account activity.</p></div><button class="primary" onclick="walletModal('receive')">Add funds</button></header><div class="card"><h3>Transaction history</h3>${transactionRows(true)}</div>`,
+    `<header class="topbar"><div><h1>Account activity</h1><p>Review your deposits, transfers, swaps, and AI spot orders.</p></div><button class="primary" onclick="walletModal('receive')">Add funds</button></header><div class="card"><h3>Transaction history</h3>${transactionRows(true)}</div>`,
     "activity",
   );
   startTimeRefresh();
