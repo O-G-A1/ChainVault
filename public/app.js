@@ -3620,6 +3620,17 @@ function formatTransactionAmount(value) {
   const formatted = formatQuantity(quantity);
   return amount.startsWith("+") && quantity > 0 ? `+${formatted}` : formatted;
 }
+function formatRewardAmount(value) {
+  const amount = String(value ?? "0").trim();
+  const quantity = Number(amount.replace(/[^0-9.-]/g, ""));
+  if (!Number.isFinite(quantity)) return amount;
+  const formatted = Math.abs(quantity).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const sign = quantity < 0 ? "-" : amount.startsWith("+") ? "+" : "";
+  return `${sign}${formatted}`;
+}
 function assetRows() {
   const assetsBySymbol = new Map(
     (me.assets || []).map((asset) => [asset.symbol, asset]),
@@ -3747,14 +3758,13 @@ function transactionRows(all = false) {
           tx.status === "pending" && tx.asset && livePrices[tx.asset]
             ? money(Math.abs(amountValue) * livePrices[tx.asset].usd)
             : tx.value;
-        const displayAmount =
-          tx.simulated || tx.demoReward
+        const displayAmount = tx.demoReward
+          ? formatRewardAmount(tx.amount)
+          : tx.simulated
             ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
             : formatTransactionAmount(tx.amount);
 
-        const state = tx.demoReward
-          ? '<span class="status in-app">Demo reward</span>'
-          : tx.simulated
+        const state = tx.simulated
             ? '<span class="status in-app">In-app</span>'
             : tx.status === "pending"
               ? '<span class="status off">Pending</span>'
@@ -3766,8 +3776,17 @@ function transactionRows(all = false) {
           ? `<span data-timeago="${tx.createdAt}">${timeAgo(tx.createdAt)}</span>`
           : tx.time;
 
-        const title = tx.title === "Admin bonus" ? "Game bonus" : tx.title;
-        const subtitle = tx.subtitle;
+        const title = tx.demoReward
+          ? "AI trading reward"
+          : tx.title === "Admin bonus"
+            ? "Game bonus"
+            : tx.title;
+        const subtitle = tx.demoReward
+          ? String(tx.subtitle || "").replace(
+              /^In-app demo reward\b/i,
+              "AI trading reward",
+            )
+          : tx.subtitle;
         return `<div class="tx" data-asset="${tx.asset}" data-amount="${tx.amount}" data-pending="${tx.status === "pending"}"><div class="tx-left"><span class="token ${cls}">${icon}</span><div><b>${escapeHtml(title)}</b><div class="small">${escapeHtml(subtitle)} · ${when}</div></div></div><div class="amount ${tx.amount.startsWith("+") && tx.status !== "cancelled" ? "positive" : ""}">${displayAmount}<div class="small" data-live-value>${displayValue}</div>${state}</div></div>`;
       })
       .join("") ||
@@ -3963,10 +3982,19 @@ function adminAiTradingMarkup(data) {
         .map((transaction) => {
           const isFee = Boolean(transaction.earlyCloseFee);
           const label = isFee ? "Early-close fee" : "AI reward credited";
+          const subtitle = transaction.demoReward
+            ? String(transaction.subtitle || "").replace(
+                /^In-app demo reward\b/i,
+                "AI trading reward",
+              )
+            : transaction.subtitle || transaction.title || "";
+          const amount = transaction.demoReward
+            ? formatRewardAmount(transaction.amount)
+            : transaction.amount || "";
           const when = transaction.createdAt
             ? new Date(transaction.createdAt).toLocaleString()
             : "";
-          return `<div class="tx"><div class="tx-left"><span class="token">${isFee ? "−" : "+"}</span><div><b>${escapeHtml(label)}</b><div class="small">${escapeHtml(transaction.subtitle || transaction.title || "")}</div><div class="small">${escapeHtml(when)}</div></div></div><div class="admin-ai-activity-amount ${isFee ? "is-fee" : "is-reward"}">${escapeHtml(transaction.amount || "")} ${escapeHtml(transaction.asset || "")}<div class="small">${escapeHtml(transaction.value || "")}</div></div></div>`;
+          return `<div class="tx"><div class="tx-left"><span class="token">${isFee ? "−" : "+"}</span><div><b>${escapeHtml(label)}</b><div class="small">${escapeHtml(subtitle)}</div><div class="small">${escapeHtml(when)}</div></div></div><div class="admin-ai-activity-amount ${isFee ? "is-fee" : "is-reward"}">${escapeHtml(amount)} ${escapeHtml(transaction.asset || "")}<div class="small">${escapeHtml(transaction.value || "")}</div></div></div>`;
         })
         .join("")
     : '<p class="earn-empty-state">No reward credits or early-close fees have been recorded.</p>';

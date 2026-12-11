@@ -651,8 +651,8 @@ const processMaturedAiTradeRewards = (user, market, now = Date.now()) => {
         rewardPaidUsd = Number((rewardPaidUsd + rewardUsd).toFixed(8));
         addTransaction(user, {
           createdAt: new Date(dueAt).toISOString(),
-          title: "AI trading demo reward",
-          subtitle: `In-app demo reward · ${trade.pair} · interval ${intervalsPaid} of ${AI_TRADE_REWARD_MAX_INTERVALS}`,
+          title: "AI trading reward",
+          subtitle: `AI trading reward · ${trade.pair} · interval ${intervalsPaid} of ${AI_TRADE_REWARD_MAX_INTERVALS}`,
           asset: "USDC",
           amount: `+${rewardUsd.toFixed(8)}`,
           value: moneyValue(rewardUsd),
