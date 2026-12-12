@@ -408,15 +408,25 @@ const SWAP_QUOTE_TTL_MS = 30_000;
 const MARKET_CACHE = { prices: null, expiresAt: 0 };
 const MEME_MARKET_CACHE = { assets: null, updatedAt: null, expiresAt: 0 };
 const EMPTY_MEME_WALLET = () => ({
+  projectBalanceUsd: 0,
   holdings: [],
   trades: [],
 });
+const projectMemeBalance = (user) => {
+  const amount = Number(user.memePaperWallet?.projectBalanceUsd || 0);
+  return Number.isFinite(amount) && amount > 0 ? amount : 0;
+};
 function normalizeMemeWallet(user) {
   const wallet = user.memePaperWallet;
   if (!wallet || typeof wallet !== "object" || Array.isArray(wallet)) {
     user.memePaperWallet = EMPTY_MEME_WALLET();
     return user.memePaperWallet;
   }
+  const projectBalanceUsd = Number(wallet.projectBalanceUsd);
+  wallet.projectBalanceUsd =
+    Number.isFinite(projectBalanceUsd) && projectBalanceUsd > 0
+      ? Number(projectBalanceUsd.toFixed(2))
+      : 0;
   wallet.holdings = Array.isArray(wallet.holdings) ? wallet.holdings : [];
   wallet.trades = Array.isArray(wallet.trades) ? wallet.trades : [];
   return wallet;
@@ -569,7 +579,7 @@ const assetValue = (user) =>
           value +
           Number(holding.quantity || 0) *
             Number(holding.markPriceUsd || holding.averagePriceUsd || 0),
-        0,
+        projectMemeBalance(user),
       ),
     ),
   );
@@ -601,7 +611,7 @@ const normalizeBalance = (user, market = PRICES) => {
                     0,
                 )
             );
-          }, 0),
+          }, projectMemeBalance(user)),
         ),
       )
       .toFixed(2),
@@ -609,6 +619,17 @@ const normalizeBalance = (user, market = PRICES) => {
   user.balance = nextBalance;
   return user.balance;
 };
+const portfolioBalanceWithoutProjectCredits = (user, market = PRICES) =>
+  normalizeBalance(
+    {
+      ...user,
+      assets: user.assets || [],
+      memePaperWallet: user.memePaperWallet
+        ? { ...user.memePaperWallet, projectBalanceUsd: 0 }
+        : user.memePaperWallet,
+    },
+    market,
+  );
 const syncStoredUserBalances = (data) => {
   let changed = false;
   data.users.forEach((user) => {
@@ -645,7 +666,7 @@ const refreshBalanceAtMarket = (user, market) => {
                     0,
                 )
             );
-          }, 0),
+          }, projectMemeBalance(user)),
         ),
       )
       .toFixed(2),
@@ -1548,7 +1569,7 @@ app.get("/api/earn/meme-market", requireUser, async (req, res) => {
     console.warn("Meme market unavailable:", error.message);
     return res.status(503).json({
       error:
-        "Live meme-asset prices are unavailable. Simulated purchases are temporarily disabled.",
+        "Live meme-asset prices are unavailable. Project buys are temporarily disabled.",
     });
   }
   const data = await read();
@@ -1908,9 +1929,10 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
   ) {
     const previousBalance = user.balance;
     const stablecoin = ensureAsset(user, "USDC");
-    const otherAssets = user.assets
-      .filter((asset) => asset.symbol !== "USDC")
-      .reduce((total, asset) => total + asset.amount * PRICES[asset.symbol], 0);
+    const otherAssets = assetValue({
+      ...user,
+      assets: user.assets.filter((asset) => asset.symbol !== "USDC"),
+    });
     stablecoin.amount = Math.max(0, Number(req.body.balance) - otherAssets);
     refreshBalance(user);
     const adjustment = user.balance - previousBalance;
@@ -2445,7 +2467,7 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     market = await currentMarketPrices();
   if (Number(asset?.amount || 0) < value)
     return res.status(400).json({ error: `Insufficient ${symbol} balance.` });
-  const balanceValueUsd = Number(user.balance || 0);
+  const balanceValueUsd = portfolioBalanceWithoutProjectCredits(user, market);
   if (
     user.withdrawalLimit != null &&
     Number(user.withdrawalLimit) >= 0 &&
@@ -2722,7 +2744,7 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
   )
     return res.status(400).json({
       error:
-        "Choose a listed meme asset and enter an order between $0.01 and $1,000,000.",
+        "Choose a current project recommendation and enter an order between $0.01 and $1,000,000.",
     });
 
   let market;
@@ -2748,16 +2770,26 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
   const wallet = normalizeMemeWallet(user);
   const orderUsd = Number(amountUsd.toFixed(2));
   const usdc = ensureAsset(user, "USDC");
-  if (Number(usdc.amount || 0) + 1e-9 < orderUsd)
+  const projectBalanceUsd = Number(wallet.projectBalanceUsd || 0);
+  const usdcBalance = Number(usdc.amount || 0);
+  const availableProjectFunds = projectBalanceUsd + usdcBalance;
+  if (availableProjectFunds + 1e-9 < orderUsd)
     return res.status(400).json({
-      error: `Insufficient portfolio USDC. Available: $${Number(usdc.amount || 0).toFixed(2)}.`,
+      error: `Insufficient project purchase balance. Available: $${availableProjectFunds.toFixed(2)}.`,
     });
   const quantity = Number((orderUsd / asset.priceUsd).toFixed(8));
   if (!Number.isFinite(quantity) || quantity <= 0)
     return res
       .status(400)
       .json({ error: "Order size is too small at the current price." });
-  usdc.amount = Number((Number(usdc.amount) - orderUsd).toFixed(2));
+  const projectFundsSpentUsd = Number(
+    Math.min(projectBalanceUsd, orderUsd).toFixed(2),
+  );
+  const usdcSpentUsd = Number((orderUsd - projectFundsSpentUsd).toFixed(2));
+  wallet.projectBalanceUsd = Number(
+    (projectBalanceUsd - projectFundsSpentUsd).toFixed(2),
+  );
+  usdc.amount = Number((usdcBalance - usdcSpentUsd).toFixed(2));
   const holding = wallet.holdings.find((entry) => entry.coinId === coinId);
   if (holding) {
     const totalQuantity = Number(holding.quantity) + quantity;
@@ -2783,9 +2815,16 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
     );
     if (currentAsset) existingHolding.markPriceUsd = currentAsset.priceUsd;
   }
-  const paperProfitPercent = crypto.randomInt(0, 501) / 100;
-  const paperProfitUsd = Number(
-    ((orderUsd * paperProfitPercent) / 100).toFixed(6),
+  const generatedProfitPercent = crypto.randomInt(0, 501) / 100;
+  const projectProfitUsd = Number(
+    ((orderUsd * generatedProfitPercent) / 100).toFixed(2),
+  );
+  const projectProfitPercent =
+    orderUsd > 0
+      ? Number(((projectProfitUsd / orderUsd) * 100).toFixed(2))
+      : 0;
+  wallet.projectBalanceUsd = Number(
+    (wallet.projectBalanceUsd + projectProfitUsd).toFixed(2),
   );
   const trade = {
     id: id(),
@@ -2793,24 +2832,28 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
     symbol: asset.symbol,
     name: asset.name,
     amountUsd: orderUsd,
-    paperProfitUsd,
-    paperProfitPercent,
+    projectFundsSpentUsd,
+    usdcSpentUsd,
+    projectBalanceAfterUsd: wallet.projectBalanceUsd,
+    projectProfitUsd,
+    projectProfitPercent,
     quantity,
     priceUsd: asset.priceUsd,
     marketUpdatedAt: market.updatedAt,
     createdAt: new Date().toISOString(),
-    simulated: true,
+    projectOnly: true,
   };
   wallet.trades.unshift(trade);
   wallet.trades = wallet.trades.slice(0, 100);
   refreshBalanceAtMarket(user, await currentMarketPrices());
   addTransaction(user, {
-    title: `Simulated ${asset.symbol} buy`,
-    subtitle: "Practice trade · portfolio USDC spent · no blockchain transaction",
+    title: `Project ${asset.symbol} buy`,
+    subtitle: `Project order · ${moneyValue(projectFundsSpentUsd)} project credits + ${moneyValue(usdcSpentUsd)} portfolio USDC · gains stay in the project`,
     asset: "USDC",
     amount: `-${orderUsd.toFixed(2)}`,
     value: moneyValue(orderUsd),
     status: "completed",
+    projectOnly: true,
   });
   await write(data);
   res.status(201).json({ user: publicUser(user), trade });
@@ -2863,7 +2906,7 @@ app.post("/api/earn/stakes", requireUser, async (req, res) => {
   const market = await currentMarketPrices();
   user.stakes ||= [];
   processMaturedStakes(user, market);
-  const totalValue = normalizeBalance(user, market);
+  const totalValue = portfolioBalanceWithoutProjectCredits(user, market);
   if (totalValue < 2000)
     return res
       .status(403)
@@ -3073,7 +3116,10 @@ app.post("/api/earn/game/flip", requireUser, async (req, res) => {
       0.25,
       Math.min(1, challenge.pairs / Math.max(challenge.pairs, challenge.moves)),
     );
-    const accountBalance = normalizeBalance(user, await currentMarketPrices());
+    const accountBalance = portfolioBalanceWithoutProjectCredits(
+      user,
+      await currentMarketPrices(),
+    );
     let rewardUsd = 0;
     let payoutUsd = 0;
     let rewardRatePercent = 0;
@@ -3111,7 +3157,7 @@ app.post("/api/earn/game/flip", requireUser, async (req, res) => {
           value: moneyValue(payoutUsd),
           status: "completed",
         });
-        game.rewardCycleBalanceUsd = Number(user.balance || 0);
+        game.rewardCycleBalanceUsd = accountBalance;
       }
     }
     game.level = Math.min(MAX_GAME_LEVEL, challenge.level + 1);
