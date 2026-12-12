@@ -1992,6 +1992,86 @@ nav {
 .paper-trading-section .earn-section-heading > div:first-child { border-left-color: #8d79ff; }
 .paper-trading-section .earn-section-heading p { max-width: 70ch; }
 .paper-trading-section .earn-section-value strong { color: #b6aaff; }
+.meme-paper-section {
+  margin-block: 20px;
+  border-color: #3e594d;
+  background:
+    radial-gradient(ellipse at 92% 0, rgb(71 174 124 / 11%), transparent 36%),
+    linear-gradient(145deg, #151d25 0%, #101620 100%);
+}
+.meme-paper-section .earn-section-heading > div:first-child { border-left-color: #58bd89; }
+.meme-wallet-summary { display: grid; gap: 5px; text-align: right; }
+.meme-wallet-summary span, .meme-wallet-summary small { color: var(--muted); font-size: 11px; }
+.meme-wallet-summary strong { color: #8af0b8; font: 600 20px "Space Grotesk"; font-variant-numeric: tabular-nums; }
+.meme-wallet-summary small { line-height: 1.4; }
+.meme-demo-disclosure {
+  display: grid;
+  gap: 5px;
+  padding: 14px 16px;
+  border: 1px solid #315d47;
+  border-radius: 12px;
+  color: #b7e9cc;
+  background: linear-gradient(110deg, #182b22, #17231f);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.meme-demo-disclosure strong { color: #a4f3c1; }
+.meme-demo-disclosure span { color: #bfccca; }
+.meme-market-error { margin: 0; }
+.meme-recommendation-controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.meme-recommendation-controls p { max-width: 70ch; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.meme-recommendation-content[hidden] { display: none; }
+.meme-market-list { display: grid; gap: 9px; }
+.meme-asset-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, auto) minmax(205px, 250px);
+  align-items: center;
+  gap: 18px;
+  padding: 13px;
+  border: 1px solid #2e3942;
+  border-radius: 12px;
+  background: rgb(10 14 22 / 48%);
+}
+.meme-asset-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.meme-coin-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #3b5948;
+  border-radius: 50%;
+  color: #a4f3c1;
+  background: #192b22;
+  font: 700 15px "Space Grotesk";
+}
+.meme-asset-identity > div { min-width: 0; }
+.meme-asset-identity strong { display: block; overflow-wrap: anywhere; font-size: 13px; }
+.meme-asset-identity strong span { color: #8d99a9; font-size: 11px; }
+.meme-asset-price, .meme-holding { margin-top: 5px; color: #e0e5ed; font-size: 11px; font-variant-numeric: tabular-nums; }
+.meme-asset-price span { margin-left: 5px; }
+.meme-market-volume { margin-top: 4px; color: var(--muted); font-size: 10px; }
+.meme-change-up { color: #8af0b8; }
+.meme-change-down { color: #ff9a9f; }
+.meme-holding { color: #a6b0bd; }
+.meme-signal { display: grid; gap: 4px; font-size: 11px; font-weight: 700; }
+.meme-signal small { color: var(--muted); font-size: 9px; font-weight: 500; }
+.meme-signal.positive { color: #8af0b8; }
+.meme-signal.neutral { color: #e6c18c; }
+.meme-signal.negative { color: #ff9a9f; }
+.meme-buy-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.meme-buy-controls .input { min-width: 0; min-height: 42px; }
+.meme-buy-controls .primary { min-height: 42px; padding: 0 16px; }
+.meme-buy-controls .primary:disabled { cursor: not-allowed; opacity: .5; }
+.meme-trade-history { padding: 16px; border: 1px solid #30384a; border-radius: 12px; background: rgb(10 14 22 / 48%); }
+.meme-trade-history .paper-ledger-heading { margin-bottom: 10px; }
+.meme-trade-history .paper-ledger-heading h3 { margin: 5px 0 0; font: 600 17px "Space Grotesk"; }
+.meme-trade-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid #272e3d; }
+.meme-trade-row > div:last-child { text-align: right; }
+.meme-trade-row strong, .meme-trade-row small { display: block; }
+.meme-trade-row strong { font-size: 11px; }
+.meme-trade-row small { margin-top: 4px; color: var(--muted); font-size: 10px; }
+.meme-trade-row .meme-paper-pnl { color: #a4f3c1; }
 .ai-reward-disclosure {
   display: grid;
   gap: 5px;
@@ -2143,8 +2223,22 @@ nav {
   .paper-trading-section { padding: 13px; }
   .paper-trading-section .earn-section-heading { flex-direction: column; gap: 14px; }
   .paper-trading-section .earn-section-value { text-align: left; }
+  .meme-wallet-summary { text-align: left; }
   .paper-trade-controls { padding: 12px; }
   .ai-reward-disclosure { padding: 12px; }
+}
+@media (max-width: 760px) {
+  .meme-asset-row { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  .meme-buy-controls { grid-column: 1 / -1; }
+  .meme-paper-section { margin-block: 14px; }
+}
+@media (max-width: 520px) {
+  .meme-paper-section .earn-section-heading { flex-direction: column; gap: 14px; }
+  .meme-wallet-summary { text-align: left; }
+  .meme-recommendation-controls { align-items: stretch; flex-direction: column; }
+  .meme-asset-row { grid-template-columns: minmax(0, 1fr); }
+  .meme-signal { display: flex; align-items: baseline; gap: 7px; }
+  .meme-buy-controls { grid-column: auto; }
 }
 
 .menu button { position: relative; }

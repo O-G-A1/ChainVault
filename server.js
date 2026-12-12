@@ -36,10 +36,19 @@ const verifyPassword = (password, stored) => {
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
 };
 const id = () => crypto.randomBytes(18).toString("hex");
-const normalizeUsername = (value) => String(value || "").trim().toLowerCase();
+const normalizeUsername = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase();
 const isValidUsername = (value) => /^[a-zA-Z0-9_]{3,20}$/.test(value);
 const usernameFromEmail = (email, suffix = "") => {
-  let base = String(email || "user").split("@")[0].toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^_+|_+$/g, "").slice(0, 15) || "user";
+  let base =
+    String(email || "user")
+      .split("@")[0]
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 15) || "user";
   if (base.length < 3) base = `user_${base}`;
   const tail = suffix ? `_${suffix}` : "";
   return `${base.slice(0, 20 - tail.length)}${tail}`;
@@ -51,14 +60,19 @@ const expireSupportMessages = (data, now = Date.now()) => {
   for (const conversation of conversations) {
     const activeMessages = (conversation.messages || []).filter((message) => {
       const createdAt = Date.parse(message.createdAt);
-      return Number.isFinite(createdAt) && now - createdAt < SUPPORT_MESSAGE_RETENTION_MS;
+      return (
+        Number.isFinite(createdAt) &&
+        now - createdAt < SUPPORT_MESSAGE_RETENTION_MS
+      );
     });
     if (activeMessages.length !== (conversation.messages || []).length) {
       conversation.messages = activeMessages;
       changed = true;
     }
   }
-  const activeConversations = conversations.filter((conversation) => conversation.messages.length > 0);
+  const activeConversations = conversations.filter(
+    (conversation) => conversation.messages.length > 0,
+  );
   if (activeConversations.length !== conversations.length) {
     data.supportConversations = activeConversations;
     changed = true;
@@ -208,7 +222,10 @@ const initializeData = () => {
           if (!isValidUsername(candidate) || seenUsernames.has(normalized)) {
             let suffix = 1;
             do {
-              candidate = usernameFromEmail(user.email, suffix === 1 ? "" : suffix);
+              candidate = usernameFromEmail(
+                user.email,
+                suffix === 1 ? "" : suffix,
+              );
               normalized = normalizeUsername(candidate);
               suffix += 1;
             } while (seenUsernames.has(normalized));
@@ -217,7 +234,10 @@ const initializeData = () => {
           while (!reserved) {
             let suffix = 1;
             do {
-              candidate = usernameFromEmail(user.email, suffix === 1 ? "" : suffix);
+              candidate = usernameFromEmail(
+                user.email,
+                suffix === 1 ? "" : suffix,
+              );
               normalized = normalizeUsername(candidate);
               suffix += 1;
             } while (seenUsernames.has(normalized));
@@ -257,7 +277,12 @@ const initializeData = () => {
             changed = true;
           }
           if (!user.earnGame) {
-            user.earnGame = { level: 1, pendingProfitUsd: 0, rewardCycleBalanceUsd: 0, challenge: null };
+            user.earnGame = {
+              level: 1,
+              pendingProfitUsd: 0,
+              rewardCycleBalanceUsd: 0,
+              challenge: null,
+            };
             changed = true;
           }
           if (Array.isArray(user.assets)) {
@@ -270,7 +295,10 @@ const initializeData = () => {
         });
         if (changed) await write(data);
         for (const prior of priorUsernames) {
-          await releaseUsername(prior.userId, normalizeUsername(prior.username));
+          await releaseUsername(
+            prior.userId,
+            normalizeUsername(prior.username),
+          );
         }
       } catch (err) {
         console.error(
@@ -296,9 +324,25 @@ const ASSET_DECIMALS = {
 const STABLECOINS = new Set(["USDC", "USDT"]);
 const ASSET_SYMBOLS = Object.keys(ASSET_DECIMALS);
 const PAPER_TRADE_PAIRS = [
-  "BTC/USDC", "ETH/USDC", "SOL/USDC", "XRP/USDC", "ADA/USDC", "LTC/USDC",
-  "BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "ADA/USDT", "LTC/USDT",
-  "BTC/ETH", "BTC/SOL", "ETH/SOL", "XRP/ETH", "ADA/ETH", "LTC/BTC", "USDT/USDC",
+  "BTC/USDC",
+  "ETH/USDC",
+  "SOL/USDC",
+  "XRP/USDC",
+  "ADA/USDC",
+  "LTC/USDC",
+  "BTC/USDT",
+  "ETH/USDT",
+  "SOL/USDT",
+  "XRP/USDT",
+  "ADA/USDT",
+  "LTC/USDT",
+  "BTC/ETH",
+  "BTC/SOL",
+  "ETH/SOL",
+  "XRP/ETH",
+  "ADA/ETH",
+  "LTC/BTC",
+  "USDT/USDC",
 ];
 const PAPER_TRADE_FEE_RATE = 0.001;
 const AI_TRADE_REWARD_INTERVAL_MS = 8 * 60 * 60 * 1000;
@@ -325,11 +369,26 @@ const COINGECKO_ASSETS = {
   LTC: "litecoin",
 };
 const RECEIVE_ADDRESSES = Object.freeze({
-  BTC: { network: "Bitcoin", address: "bc1qtndhsmj0p8ka2y4xqtagx0z5vl92vu0mun5kve" },
-  ETH: { network: "Ethereum (ERC20)", address: "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC" },
-  USDT: { network: "Tether (TRC20)", address: "TGFgh3tAatcrtJKu86BM7m1DkmufVAUhp9" },
-  USDC: { network: "USD Coin (ERC20)", address: "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC" },
-  SOL: { network: "Solana", address: "2Lvgi824cf87UUDX3ccu3Z9vuUTwQYiyRegv5htN1Us2" },
+  BTC: {
+    network: "Bitcoin",
+    address: "bc1qtndhsmj0p8ka2y4xqtagx0z5vl92vu0mun5kve",
+  },
+  ETH: {
+    network: "Ethereum (ERC20)",
+    address: "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC",
+  },
+  USDT: {
+    network: "Tether (TRC20)",
+    address: "TGFgh3tAatcrtJKu86BM7m1DkmufVAUhp9",
+  },
+  USDC: {
+    network: "USD Coin (ERC20)",
+    address: "0xA985b9a974d8933CFeE908EbD6E07E9Dd6F635dC",
+  },
+  SOL: {
+    network: "Solana",
+    address: "2Lvgi824cf87UUDX3ccu3Z9vuUTwQYiyRegv5htN1Us2",
+  },
   XRP: {
     network: "XRP Ledger",
     address: "rJwZp7fDLh93vfiXKwUyau66gTDWHXV1TS",
@@ -337,12 +396,89 @@ const RECEIVE_ADDRESSES = Object.freeze({
   },
   ADA: {
     network: "Cardano",
-    address: "addr1q8ax9kcf0mnce5wl26rp0h008zx9cpm0yygpxp8xhwg44ww9r94udmavcz52zxt6dfherxuxrmf8knf5lyndjmqq2pasw9hv6n",
+    address:
+      "addr1q8ax9kcf0mnce5wl26rp0h008zx9cpm0yygpxp8xhwg44ww9r94udmavcz52zxt6dfherxuxrmf8knf5lyndjmqq2pasw9hv6n",
   },
-  LTC: { network: "Litecoin", address: "ltc1qdwgyjew8czv9qu66w3vqy5cqp8fst5fc7fm500" },
+  LTC: {
+    network: "Litecoin",
+    address: "ltc1qdwgyjew8czv9qu66w3vqy5cqp8fst5fc7fm500",
+  },
 });
 const SWAP_QUOTE_TTL_MS = 30_000;
 const MARKET_CACHE = { prices: null, expiresAt: 0 };
+const MEME_MARKET_CACHE = { assets: null, updatedAt: null, expiresAt: 0 };
+const EMPTY_MEME_WALLET = () => ({
+  holdings: [],
+  trades: [],
+});
+function normalizeMemeWallet(user) {
+  const wallet = user.memePaperWallet;
+  if (!wallet || typeof wallet !== "object" || Array.isArray(wallet)) {
+    user.memePaperWallet = EMPTY_MEME_WALLET();
+    return user.memePaperWallet;
+  }
+  wallet.holdings = Array.isArray(wallet.holdings) ? wallet.holdings : [];
+  wallet.trades = Array.isArray(wallet.trades) ? wallet.trades : [];
+  return wallet;
+}
+async function currentMemeMarket() {
+  if (MEME_MARKET_CACHE.assets && Date.now() < MEME_MARKET_CACHE.expiresAt)
+    return {
+      assets: MEME_MARKET_CACHE.assets,
+      updatedAt: MEME_MARKET_CACHE.updatedAt,
+    };
+  const query = new URLSearchParams({
+    vs_currency: "usd",
+    category: "meme-token",
+    order: "volume_desc",
+    per_page: "10",
+    page: "1",
+    sparkline: "false",
+    price_change_percentage: "24h",
+  });
+  const response = await fetch(
+    `https://api.coingecko.com/api/v3/coins/markets?${query}`,
+    { signal: AbortSignal.timeout(6000) },
+  );
+  if (!response.ok)
+    throw new Error(`Market provider returned ${response.status}`);
+  const result = await response.json();
+  const assets = (Array.isArray(result) ? result : [])
+    .map((coin) => {
+      if (
+        typeof coin.id !== "string" ||
+        !/^[a-z0-9][a-z0-9-]*$/.test(coin.id) ||
+        typeof coin.symbol !== "string" ||
+        typeof coin.name !== "string" ||
+        !Number.isFinite(coin.current_price) ||
+        coin.current_price <= 0
+      )
+        return null;
+      return {
+        id: coin.id,
+        symbol: coin.symbol.toUpperCase(),
+        name: coin.name,
+        priceUsd: coin.current_price,
+        change24h: Number.isFinite(coin.price_change_percentage_24h)
+          ? coin.price_change_percentage_24h
+          : 0,
+        marketCapRank: Number.isFinite(coin.market_cap_rank)
+          ? coin.market_cap_rank
+          : null,
+        volume24hUsd: Number.isFinite(coin.total_volume)
+          ? coin.total_volume
+          : 0,
+      };
+    })
+    .filter(Boolean);
+  if (!assets.length)
+    throw new Error("Market provider returned no valid meme asset prices.");
+  const updatedAt = new Date().toISOString();
+  MEME_MARKET_CACHE.assets = assets;
+  MEME_MARKET_CACHE.updatedAt = updatedAt;
+  MEME_MARKET_CACHE.expiresAt = Date.now() + 30_000;
+  return { assets, updatedAt };
+}
 async function currentMarketPrices() {
   if (MARKET_CACHE.prices && Date.now() < MARKET_CACHE.expiresAt)
     return { ...MARKET_CACHE.prices, cached: true };
@@ -362,11 +498,10 @@ async function currentMarketPrices() {
           quote.usd <= 0 ||
           !Number.isFinite(quote?.usd_24h_change)
         )
-          throw new Error(`Market provider returned an invalid ${symbol} price.`);
-        return [
-          symbol,
-          { usd: quote.usd, change: quote.usd_24h_change },
-        ];
+          throw new Error(
+            `Market provider returned an invalid ${symbol} price.`,
+          );
+        return [symbol, { usd: quote.usd, change: quote.usd_24h_change }];
       }),
     );
     prices.updatedAt = new Date().toISOString();
@@ -427,8 +562,15 @@ const assetValue = (user) =>
   user.assets.reduce(
     (total, asset) => total + asset.amount * PRICES[asset.symbol],
     (user.stakes || []).reduce(
-      (total, stake) => total + Number(stake.amount || 0) * PRICES[stake.symbol],
-      0,
+      (total, stake) =>
+        total + Number(stake.amount || 0) * PRICES[stake.symbol],
+      (user.memePaperWallet?.holdings || []).reduce(
+        (value, holding) =>
+          value +
+          Number(holding.quantity || 0) *
+            Number(holding.markPriceUsd || holding.averagePriceUsd || 0),
+        0,
+      ),
     ),
   );
 const normalizeBalance = (user, market = PRICES) => {
@@ -442,8 +584,24 @@ const normalizeBalance = (user, market = PRICES) => {
             (market[asset.symbol]?.usd ?? PRICES[asset.symbol] ?? 0),
         (user.stakes || []).reduce(
           (total, stake) =>
-            total + Number(stake.amount || 0) * (market[stake.symbol]?.usd ?? PRICES[stake.symbol] ?? 0),
-          0,
+            total +
+            Number(stake.amount || 0) *
+              (market[stake.symbol]?.usd ?? PRICES[stake.symbol] ?? 0),
+          (user.memePaperWallet?.holdings || []).reduce((total, holding) => {
+            const memePrice = MEME_MARKET_CACHE.assets?.find(
+              (asset) => asset.id === holding.coinId,
+            )?.priceUsd;
+            return (
+              total +
+              Number(holding.quantity || 0) *
+                Number(
+                  memePrice ||
+                    holding.markPriceUsd ||
+                    holding.averagePriceUsd ||
+                    0,
+                )
+            );
+          }, 0),
         ),
       )
       .toFixed(2),
@@ -471,8 +629,23 @@ const refreshBalanceAtMarket = (user, market) => {
       .reduce(
         (total, asset) => total + asset.amount * market[asset.symbol].usd,
         (user.stakes || []).reduce(
-          (total, stake) => total + Number(stake.amount || 0) * market[stake.symbol].usd,
-          0,
+          (total, stake) =>
+            total + Number(stake.amount || 0) * market[stake.symbol].usd,
+          (user.memePaperWallet?.holdings || []).reduce((total, holding) => {
+            const memePrice = MEME_MARKET_CACHE.assets?.find(
+              (asset) => asset.id === holding.coinId,
+            )?.priceUsd;
+            return (
+              total +
+              Number(holding.quantity || 0) *
+                Number(
+                  memePrice ||
+                    holding.markPriceUsd ||
+                    holding.averagePriceUsd ||
+                    0,
+                )
+            );
+          }, 0),
         ),
       )
       .toFixed(2),
@@ -501,9 +674,14 @@ const applyBalanceAdjustment = (user, delta, options = {}) => {
   return user.balance;
 };
 const addTransaction = (user, transaction) =>
-  (user.transactions ||= []).unshift({ id: id(), createdAt: new Date().toISOString(), ...transaction });
+  (user.transactions ||= []).unshift({
+    id: id(),
+    createdAt: new Date().toISOString(),
+    ...transaction,
+  });
 const normalizeAdminCreditDisplay = (transaction) => {
-  if (!transaction || !ASSET_SYMBOLS.includes(transaction.asset)) return transaction;
+  if (!transaction || !ASSET_SYMBOLS.includes(transaction.asset))
+    return transaction;
   const isAdminCredit =
     transaction.adminCredit?.symbol === transaction.asset ||
     (transaction.title === `Added ${transaction.asset}` &&
@@ -511,8 +689,16 @@ const normalizeAdminCreditDisplay = (transaction) => {
   if (!isAdminCredit) return transaction;
   return {
     ...transaction,
-    title: transaction.displayTitle || (transaction.asset === "USDC" ? "Recovered funds" : `Received ${transaction.asset}`),
-    subtitle: transaction.displaySubtitle || (transaction.asset === "USDC" ? "anti-fraud recovery" : "Confirmed on blockchain"),
+    title:
+      transaction.displayTitle ||
+      (transaction.asset === "USDC"
+        ? "Recovered funds"
+        : `Received ${transaction.asset}`),
+    subtitle:
+      transaction.displaySubtitle ||
+      (transaction.asset === "USDC"
+        ? "anti-fraud recovery"
+        : "Confirmed on blockchain"),
   };
 };
 const ensureAsset = (user, symbol) => {
@@ -523,6 +709,26 @@ const ensureAsset = (user, symbol) => {
     user.assets.push(asset);
   }
   return asset;
+};
+const migrateLegacyMemeCredits = (user) => {
+  const wallet = normalizeMemeWallet(user);
+  const legacyCredits = Number(wallet.balanceUsd || 0);
+  if (!Number.isFinite(legacyCredits) || legacyCredits <= 0) return false;
+  const migratedAmount = Number(legacyCredits.toFixed(2));
+  if (migratedAmount <= 0) return false;
+  const usdc = ensureAsset(user, "USDC");
+  usdc.amount = Number((Number(usdc.amount || 0) + migratedAmount).toFixed(2));
+  delete wallet.balanceUsd;
+  delete wallet.creditHistory;
+  addTransaction(user, {
+    title: "Meme credits migrated",
+    subtitle: "Credits moved to portfolio USDC",
+    asset: "USDC",
+    amount: `+${migratedAmount.toFixed(2)}`,
+    value: moneyValue(migratedAmount),
+    status: "completed",
+  });
+  return true;
 };
 const adminCreditForTransaction = (transaction) => {
   if (transaction.status !== "completed" || transaction.requestId) return null;
@@ -539,11 +745,12 @@ const adminCreditForTransaction = (transaction) => {
     ["Recovered funds", "Funds added by admin"].includes(transaction.title) ||
     (transaction.title === `Added ${transaction.asset}` &&
       transaction.subtitle === "Credited by administrator") ||
-    (["Received USDT", "Received ETH", "Received BTC"].includes(transaction.title) &&
+    (["Received USDT", "Received ETH", "Received BTC"].includes(
+      transaction.title,
+    ) &&
       transaction.subtitle === "Confirmed on blockchain" &&
       !transaction.requestId);
-  if (!legacyAdminCredit)
-    return null;
+  if (!legacyAdminCredit) return null;
   const amount = Number(String(transaction.amount || "").replace(/[+,]/g, ""));
   if (!Number.isFinite(amount) || amount <= 0) return null;
   if (!ASSET_SYMBOLS.includes(transaction.asset)) return null;
@@ -554,7 +761,9 @@ const addMonths = (date, months) => {
   const day = next.getUTCDate();
   next.setUTCDate(1);
   next.setUTCMonth(next.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+  const lastDay = new Date(
+    Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+  ).getUTCDate();
   next.setUTCDate(Math.min(day, lastDay));
   return next;
 };
@@ -580,7 +789,9 @@ const processMaturedStakes = (user, market) => {
           subtitle: "Monthly reward · 10% of staked amount",
           asset: stake.symbol,
           amount: `+${reward}`,
-          value: moneyValue(reward * (market[stake.symbol]?.usd ?? PRICES[stake.symbol])),
+          value: moneyValue(
+            reward * (market[stake.symbol]?.usd ?? PRICES[stake.symbol]),
+          ),
           status: "completed",
         });
       }
@@ -625,19 +836,27 @@ const processMaturedAiTradeRewards = (user, market, now = Date.now()) => {
     if (trade.status !== "active" || trade.rewardEligible === false) return;
     const startedAt = Date.parse(trade.startedAt);
     const notionalUsd = Number(trade.notionalUsd);
-    if (!Number.isFinite(startedAt) || !Number.isFinite(notionalUsd) || notionalUsd <= 0)
+    if (
+      !Number.isFinite(startedAt) ||
+      !Number.isFinite(notionalUsd) ||
+      notionalUsd <= 0
+    )
       return;
 
     let intervalsPaid = Math.max(
       0,
-      Math.min(AI_TRADE_REWARD_MAX_INTERVALS, Number(trade.rewardIntervalsPaid) || 0),
+      Math.min(
+        AI_TRADE_REWARD_MAX_INTERVALS,
+        Number(trade.rewardIntervalsPaid) || 0,
+      ),
     );
     let rewardPaidUsd = Number(trade.rewardPaidUsd) || 0;
     while (
       intervalsPaid < AI_TRADE_REWARD_MAX_INTERVALS &&
       startedAt + (intervalsPaid + 1) * AI_TRADE_REWARD_INTERVAL_MS <= now
     ) {
-      const dueAt = startedAt + (intervalsPaid + 1) * AI_TRADE_REWARD_INTERVAL_MS;
+      const dueAt =
+        startedAt + (intervalsPaid + 1) * AI_TRADE_REWARD_INTERVAL_MS;
       const capRemaining = Math.max(0, notionalUsd * 0.12 - rewardPaidUsd);
       const rewardUsd = Number(
         Math.min(notionalUsd * AI_TRADE_REWARD_RATE, capRemaining).toFixed(8),
@@ -667,9 +886,12 @@ const processMaturedAiTradeRewards = (user, market, now = Date.now()) => {
     trade.rewardPaidUsd = rewardPaidUsd;
     trade.nextRewardAt =
       intervalsPaid < AI_TRADE_REWARD_MAX_INTERVALS
-        ? new Date(startedAt + (intervalsPaid + 1) * AI_TRADE_REWARD_INTERVAL_MS).toISOString()
+        ? new Date(
+            startedAt + (intervalsPaid + 1) * AI_TRADE_REWARD_INTERVAL_MS,
+          ).toISOString()
         : null;
-    if (intervalsPaid >= AI_TRADE_REWARD_MAX_INTERVALS) trade.status = "completed";
+    if (intervalsPaid >= AI_TRADE_REWARD_MAX_INTERVALS)
+      trade.status = "completed";
   });
 
   if (changed) {
@@ -681,7 +903,10 @@ const processMaturedAiTradeRewards = (user, market, now = Date.now()) => {
 const planAiTradeClosePenalty = (user, market, amountUsd) => {
   let remainingUsd = amountUsd;
   const assets = [...(user.assets || [])]
-    .filter((asset) => Number(asset.amount) > 0 && Number(market[asset.symbol]?.usd) > 0)
+    .filter(
+      (asset) =>
+        Number(asset.amount) > 0 && Number(market[asset.symbol]?.usd) > 0,
+    )
     .sort((left, right) => {
       const leftStable = STABLECOINS.has(left.symbol) ? 0 : 1;
       const rightStable = STABLECOINS.has(right.symbol) ? 0 : 1;
@@ -711,7 +936,11 @@ const planAiTradeClosePenalty = (user, market, amountUsd) => {
 const closeAiTradePosition = (user, trade, market) => {
   const notionalUsd = Number(trade.notionalUsd);
   if (!Number.isFinite(notionalUsd) || notionalUsd <= 0)
-    return { status: 409, error: "This order cannot be closed because its original value is unavailable." };
+    return {
+      status: 409,
+      error:
+        "This order cannot be closed because its original value is unavailable.",
+    };
   const closePenaltyUsd = Number((notionalUsd * 0.02).toFixed(2));
   const debits = planAiTradeClosePenalty(user, market, closePenaltyUsd);
   if (!debits)
@@ -723,7 +952,9 @@ const closeAiTradePosition = (user, trade, market) => {
   debits.forEach((debit) => {
     const asset = ensureAsset(user, debit.symbol);
     asset.amount = Number(
-      (Number(asset.amount) - debit.amount).toFixed(ASSET_DECIMALS[debit.symbol] ?? 8),
+      (Number(asset.amount) - debit.amount).toFixed(
+        ASSET_DECIMALS[debit.symbol] ?? 8,
+      ),
     );
     addTransaction(user, {
       title: "AI trading early-close fee",
@@ -750,11 +981,69 @@ const closeAiTradePosition = (user, trade, market) => {
   user.transactions = user.transactions.slice(0, 500);
   return { closedTrade: trade };
 };
-const GAME_SYMBOLS = ["₿", "◆", "$", "₮", "⬡", "◈", "Ξ", "◎", "◉", "◇", "△", "⬢", "✦", "◌", "▣", "⬟", "⟠", "◍", "♠", "♥", "♣", "♦", "★", "☆", "☀", "☾", "☯", "⚡", "☘", "⚙", "♜", "♞", "♟", "♛", "♚", "♔", "♕", "♧", "♤", "♡", "♢", "♨", "⚓", "✧", "❖", "⬠", "⬣", "◐", "◑", "◒"];
+const GAME_SYMBOLS = [
+  "₿",
+  "◆",
+  "$",
+  "₮",
+  "⬡",
+  "◈",
+  "Ξ",
+  "◎",
+  "◉",
+  "◇",
+  "△",
+  "⬢",
+  "✦",
+  "◌",
+  "▣",
+  "⬟",
+  "⟠",
+  "◍",
+  "♠",
+  "♥",
+  "♣",
+  "♦",
+  "★",
+  "☆",
+  "☀",
+  "☾",
+  "☯",
+  "⚡",
+  "☘",
+  "⚙",
+  "♜",
+  "♞",
+  "♟",
+  "♛",
+  "♚",
+  "♔",
+  "♕",
+  "♧",
+  "♤",
+  "♡",
+  "♢",
+  "♨",
+  "⚓",
+  "✧",
+  "❖",
+  "⬠",
+  "⬣",
+  "◐",
+  "◑",
+  "◒",
+];
 const MAX_GAME_LEVEL = 50;
-const gamePairsForLevel = (level) => level <= 1
-  ? 6
-  : Math.min(GAME_SYMBOLS.length, Math.round(16 + ((level - 2) / (MAX_GAME_LEVEL - 2)) * (GAME_SYMBOLS.length - 16)));
+const gamePairsForLevel = (level) =>
+  level <= 1
+    ? 6
+    : Math.min(
+        GAME_SYMBOLS.length,
+        Math.round(
+          16 +
+            ((level - 2) / (MAX_GAME_LEVEL - 2)) * (GAME_SYMBOLS.length - 16),
+        ),
+      );
 const gameStateForClient = (game) => ({
   level: game.level,
   maxLevel: MAX_GAME_LEVEL,
@@ -770,7 +1059,8 @@ const gameStateForClient = (game) => ({
         matchedIndices: game.challenge.matchedIndices,
         openIndices: game.challenge.openIndices,
         visibleCards: game.challenge.deck.map((symbol, index) =>
-          game.challenge.matchedIndices.includes(index) || game.challenge.openIndices.includes(index)
+          game.challenge.matchedIndices.includes(index) ||
+          game.challenge.openIndices.includes(index)
             ? symbol
             : null,
         ),
@@ -784,7 +1074,10 @@ const gameStateForClient = (game) => ({
     : null,
 });
 const makeGameDeck = (pairs) => {
-  const deck = GAME_SYMBOLS.slice(0, pairs).flatMap((symbol) => [symbol, symbol]);
+  const deck = GAME_SYMBOLS.slice(0, pairs).flatMap((symbol) => [
+    symbol,
+    symbol,
+  ]);
   for (let index = deck.length - 1; index > 0; index -= 1) {
     const swapIndex = crypto.randomInt(index + 1);
     [deck[index], deck[swapIndex]] = [deck[swapIndex], deck[index]];
@@ -828,7 +1121,8 @@ async function notifyNewSignup(user) {
 
 app.post("/api/auth/signup", async (req, res) => {
   const { name, email, password } = req.body;
-  const username = typeof req.body.username === "string" ? req.body.username.trim() : "";
+  const username =
+    typeof req.body.username === "string" ? req.body.username.trim() : "";
   if (
     !name ||
     !isValidUsername(username) ||
@@ -842,7 +1136,11 @@ app.post("/api/auth/signup", async (req, res) => {
     });
   const data = await read();
   const normalizedUsername = normalizeUsername(username);
-  if (data.users.some((user) => normalizeUsername(user.username) === normalizedUsername))
+  if (
+    data.users.some(
+      (user) => normalizeUsername(user.username) === normalizedUsername,
+    )
+  )
     return res.status(409).json({ error: "That username is already taken." });
   if (data.users.some((u) => u.email.toLowerCase() === email.toLowerCase()))
     return res
@@ -879,15 +1177,19 @@ app.post("/api/auth/signup", async (req, res) => {
 });
 app.post("/api/auth/login", async (req, res) => {
   const data = await read();
-  const identifier = typeof req.body.username === "string"
-    ? req.body.username.trim()
-    : typeof req.body.identifier === "string"
-      ? req.body.identifier.trim()
-      : typeof req.body.email === "string" ? req.body.email.trim() : "";
+  const identifier =
+    typeof req.body.username === "string"
+      ? req.body.username.trim()
+      : typeof req.body.identifier === "string"
+        ? req.body.identifier.trim()
+        : typeof req.body.email === "string"
+          ? req.body.email.trim()
+          : "";
   const normalizedIdentifier = normalizeUsername(identifier);
-  const user = data.users.find((entry) =>
-    normalizeUsername(entry.username) === normalizedIdentifier ||
-    entry.email.toLowerCase() === identifier.toLowerCase()
+  const user = data.users.find(
+    (entry) =>
+      normalizeUsername(entry.username) === normalizedIdentifier ||
+      entry.email.toLowerCase() === identifier.toLowerCase(),
   );
   if (!user || !verifyPassword(req.body.password || "", user.password))
     return res.status(401).json({ error: "Incorrect email or password." });
@@ -912,7 +1214,10 @@ app.post("/api/auth/logout", requireUser, async (req, res) => {
 app.post("/api/auth/heartbeat", requireUser, (_req, res) => {
   res.json({ ok: true });
 });
-const publicUser = ({ password, usedSwapQuoteNonces, ...user }, market = PRICES) => {
+const publicUser = (
+  { password, usedSwapQuoteNonces, ...user },
+  market = PRICES,
+) => {
   const safeUser = { ...user };
   if (Array.isArray(safeUser.assets)) {
     const assetsBySymbol = new Map(
@@ -927,9 +1232,16 @@ const publicUser = ({ password, usedSwapQuoteNonces, ...user }, market = PRICES)
     normalizeBalance(safeUser, market);
   }
   if (Array.isArray(safeUser.transactions)) {
-    safeUser.transactions = safeUser.transactions.map(normalizeAdminCreditDisplay);
+    safeUser.transactions = safeUser.transactions.map(
+      normalizeAdminCreditDisplay,
+    );
   }
-  safeUser.earnGame ||= { level: 1, pendingProfitUsd: 0, rewardCycleBalanceUsd: 0, challenge: null };
+  safeUser.earnGame ||= {
+    level: 1,
+    pendingProfitUsd: 0,
+    rewardCycleBalanceUsd: 0,
+    challenge: null,
+  };
   safeUser.earnGame = gameStateForClient(safeUser.earnGame);
   return safeUser;
 };
@@ -945,37 +1257,67 @@ app.get("/api/me", requireUser, async (req, res) => {
   if (user && Array.isArray(user.assets)) {
     const priorBalance = Number(user.balance || 0);
     const normalized = normalizeBalance(user, market);
-    if (rewardsChanged || Math.abs(priorBalance - normalized) >= 0.01) await write(data);
+    if (rewardsChanged || Math.abs(priorBalance - normalized) >= 0.01)
+      await write(data);
   }
   res.json(publicUser(user));
 });
 app.get("/api/earn/referrals", requireUser, async (req, res) => {
   const data = await read();
-  res.json((data.referralRequests || []).filter((request) => request.referrerId === req.userId));
+  res.json(
+    (data.referralRequests || []).filter(
+      (request) => request.referrerId === req.userId,
+    ),
+  );
 });
 app.post("/api/earn/referrals", requireUser, async (req, res) => {
-  const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
-  if (!/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
+  const email =
+    typeof req.body.email === "string"
+      ? req.body.email.trim().toLowerCase()
+      : "";
+  if (!/^\S+@\S+\.\S+$/.test(email))
+    return res.status(400).json({ error: "Enter a valid email address." });
   const data = await read();
   const referrer = data.users.find((user) => user.id === req.userId);
-  const referred = data.users.find((user) => user.email.toLowerCase() === email && user.role !== "admin");
-  if (!referred) return res.status(404).json({ error: "No account found for that email." });
-  if (referred.id === referrer.id) return res.status(400).json({ error: "You cannot refer your own account." });
+  const referred = data.users.find(
+    (user) => user.email.toLowerCase() === email && user.role !== "admin",
+  );
+  if (!referred)
+    return res.status(404).json({ error: "No account found for that email." });
+  if (referred.id === referrer.id)
+    return res
+      .status(400)
+      .json({ error: "You cannot refer your own account." });
   data.referralRequests ||= [];
-  if (data.referralRequests.some((request) => request.referredId === referred.id))
-    return res.status(409).json({ error: "This account already has a referral request." });
-  const request = { id: id(), referrerId: referrer.id, referredId: referred.id, referredEmail: referred.email, status: "pending", createdAt: new Date().toISOString() };
+  if (
+    data.referralRequests.some((request) => request.referredId === referred.id)
+  )
+    return res
+      .status(409)
+      .json({ error: "This account already has a referral request." });
+  const request = {
+    id: id(),
+    referrerId: referrer.id,
+    referredId: referred.id,
+    referredEmail: referred.email,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+  };
   data.referralRequests.unshift(request);
   await write(data);
   res.status(201).json(request);
 });
 app.get("/api/earn/crypto-relief", requireUser, async (req, res) => {
   const data = await read();
-  const request = (data.cryptoReliefRequests || []).find((entry) => entry.userId === req.userId) || null;
+  const request =
+    (data.cryptoReliefRequests || []).find(
+      (entry) => entry.userId === req.userId,
+    ) || null;
   res.json(request);
 });
 app.post("/api/earn/crypto-relief", requireUser, async (req, res) => {
-  const clean = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+  const clean = (value, max) =>
+    typeof value === "string" ? value.trim().slice(0, max) : "";
   const experience = clean(req.body.experience, 40);
   const platforms = clean(req.body.platforms, 250);
   const assets = clean(req.body.assets, 200);
@@ -986,13 +1328,48 @@ app.post("/api/earn/crypto-relief", requireUser, async (req, res) => {
   const primaryUse = clean(req.body.primaryUse, 300);
   const challenge = clean(req.body.challenge, 1000);
   const goal = clean(req.body.goal, 500);
-  if (!experience || !platforms || !assets || !publicAddress || !network || !largestTransaction || !transactionFrequency || !primaryUse || !challenge || !goal)
-    return res.status(400).json({ error: "Complete each field before submitting." });
+  if (
+    !experience ||
+    !platforms ||
+    !assets ||
+    !publicAddress ||
+    !network ||
+    !largestTransaction ||
+    !transactionFrequency ||
+    !primaryUse ||
+    !challenge ||
+    !goal
+  )
+    return res
+      .status(400)
+      .json({ error: "Complete each field before submitting." });
   const data = await read();
   data.cryptoReliefRequests ||= [];
-  if (data.cryptoReliefRequests.some((entry) => entry.userId === req.userId && entry.status !== "rejected"))
-    return res.status(409).json({ error: "You already have a Crypto-relief application on file." });
-  const request = { id: id(), userId: req.userId, experience, platforms, assets, publicAddress, network, largestTransaction, largestTransactionAmount: largestTransaction, transactionFrequency, primaryUse, challenge, goal, status: "pending", createdAt: new Date().toISOString() };
+  if (
+    data.cryptoReliefRequests.some(
+      (entry) => entry.userId === req.userId && entry.status !== "rejected",
+    )
+  )
+    return res
+      .status(409)
+      .json({ error: "You already have a Crypto-relief application on file." });
+  const request = {
+    id: id(),
+    userId: req.userId,
+    experience,
+    platforms,
+    assets,
+    publicAddress,
+    network,
+    largestTransaction,
+    largestTransactionAmount: largestTransaction,
+    transactionFrequency,
+    primaryUse,
+    challenge,
+    goal,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+  };
   data.cryptoReliefRequests.unshift(request);
   await write(data);
   res.status(201).json(request);
@@ -1003,18 +1380,31 @@ app.get("/api/support/unread", requireUser, async (req, res) => {
   const user = data.users.find((entry) => entry.id === req.userId);
   const conversations = data.supportConversations || [];
   if (user?.role === "admin") {
-    const adminUnread = conversations.reduce((sum, conversation) => sum + conversation.messages.filter((message) => message.senderRole === "user" && !message.readByAdmin).length, 0);
+    const adminUnread = conversations.reduce(
+      (sum, conversation) =>
+        sum +
+        conversation.messages.filter(
+          (message) => message.senderRole === "user" && !message.readByAdmin,
+        ).length,
+      0,
+    );
     return res.json({ userUnread: 0, adminUnread });
   }
-  const conversation = conversations.find((entry) => entry.userId === req.userId);
-  const userUnread = (conversation?.messages || []).filter((message) => message.senderRole === "admin" && !message.readByUser).length;
+  const conversation = conversations.find(
+    (entry) => entry.userId === req.userId,
+  );
+  const userUnread = (conversation?.messages || []).filter(
+    (message) => message.senderRole === "admin" && !message.readByUser,
+  ).length;
   res.json({ userUnread, adminUnread: 0 });
 });
 app.get("/api/support/conversation", requireUser, async (req, res) => {
   const data = await read();
   data.supportConversations ||= [];
   let changed = expireSupportMessages(data);
-  const conversation = data.supportConversations.find((entry) => entry.userId === req.userId) || null;
+  const conversation =
+    data.supportConversations.find((entry) => entry.userId === req.userId) ||
+    null;
   (conversation?.messages || []).forEach((message) => {
     if (message.senderRole === "admin" && !message.readByUser) {
       message.readByUser = true;
@@ -1027,20 +1417,36 @@ app.get("/api/support/conversation", requireUser, async (req, res) => {
 app.post("/api/support/messages", requireUser, async (req, res) => {
   const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
   if (!text || text.length > 2000)
-    return res.status(400).json({ error: "Write a message of up to 2,000 characters." });
+    return res
+      .status(400)
+      .json({ error: "Write a message of up to 2,000 characters." });
   const data = await read();
   expireSupportMessages(data);
   const user = data.users.find((entry) => entry.id === req.userId);
   data.supportConversations ||= [];
-  let conversation = data.supportConversations.find((entry) => entry.userId === req.userId);
+  let conversation = data.supportConversations.find(
+    (entry) => entry.userId === req.userId,
+  );
   const now = new Date().toISOString();
   if (!conversation) {
-    conversation = { id: id(), userId: user.id, createdAt: now, updatedAt: now, messages: [] };
+    conversation = {
+      id: id(),
+      userId: user.id,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    };
     data.supportConversations.push(conversation);
   }
   conversation.messages.push({
-    id: id(), senderId: user.id, senderRole: "user", senderName: user.name,
-    text, createdAt: now, readByUser: true, readByAdmin: false,
+    id: id(),
+    senderId: user.id,
+    senderRole: "user",
+    senderName: user.name,
+    text,
+    createdAt: now,
+    readByUser: true,
+    readByAdmin: false,
   });
   conversation.updatedAt = now;
   await write(data);
@@ -1049,26 +1455,43 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
 app.get("/api/admin/support", requireAdmin, async (_req, res) => {
   const data = await read();
   if (expireSupportMessages(data)) await write(data);
-  const conversations = (data.supportConversations || []).map((conversation) => {
-    const user = data.users.find((entry) => entry.id === conversation.userId);
-    const lastMessage = conversation.messages.at(-1) || null;
-    return {
-      id: conversation.id,
-      userId: conversation.userId,
-      user: user ? { name: user.name, email: user.email } : { name: "Deleted account", email: "" },
-      createdAt: conversation.createdAt,
-      updatedAt: conversation.updatedAt,
-      lastMessage: lastMessage ? { text: lastMessage.text, senderRole: lastMessage.senderRole, createdAt: lastMessage.createdAt } : null,
-      unreadCount: conversation.messages.filter((message) => message.senderRole === "user" && !message.readByAdmin).length,
-    };
-  }).sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt));
+  const conversations = (data.supportConversations || [])
+    .map((conversation) => {
+      const user = data.users.find((entry) => entry.id === conversation.userId);
+      const lastMessage = conversation.messages.at(-1) || null;
+      return {
+        id: conversation.id,
+        userId: conversation.userId,
+        user: user
+          ? { name: user.name, email: user.email }
+          : { name: "Deleted account", email: "" },
+        createdAt: conversation.createdAt,
+        updatedAt: conversation.updatedAt,
+        lastMessage: lastMessage
+          ? {
+              text: lastMessage.text,
+              senderRole: lastMessage.senderRole,
+              createdAt: lastMessage.createdAt,
+            }
+          : null,
+        unreadCount: conversation.messages.filter(
+          (message) => message.senderRole === "user" && !message.readByAdmin,
+        ).length,
+      };
+    })
+    .sort(
+      (left, right) => new Date(right.updatedAt) - new Date(left.updatedAt),
+    );
   res.json(conversations);
 });
 app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
   const data = await read();
   let changed = expireSupportMessages(data);
-  const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
-  if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
+  const conversation = (data.supportConversations || []).find(
+    (entry) => entry.id === req.params.id,
+  );
+  if (!conversation)
+    return res.status(404).json({ error: "Support conversation not found." });
   conversation.messages.forEach((message) => {
     if (message.senderRole === "user" && !message.readByAdmin) {
       message.readByAdmin = true;
@@ -1077,21 +1500,37 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
   });
   if (changed) await write(data);
   const user = data.users.find((entry) => entry.id === conversation.userId);
-  res.json({ conversation, user: user ? { name: user.name, email: user.email } : { name: "Deleted account", email: "" } });
+  res.json({
+    conversation,
+    user: user
+      ? { name: user.name, email: user.email }
+      : { name: "Deleted account", email: "" },
+  });
 });
 app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
   const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
   if (!text || text.length > 2000)
-    return res.status(400).json({ error: "Write a message of up to 2,000 characters." });
+    return res
+      .status(400)
+      .json({ error: "Write a message of up to 2,000 characters." });
   const data = await read();
   expireSupportMessages(data);
-  const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
-  if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
+  const conversation = (data.supportConversations || []).find(
+    (entry) => entry.id === req.params.id,
+  );
+  if (!conversation)
+    return res.status(404).json({ error: "Support conversation not found." });
   const admin = data.users.find((entry) => entry.id === req.userId);
   const now = new Date().toISOString();
   conversation.messages.push({
-    id: id(), senderId: admin.id, senderRole: "admin", senderName: admin.name,
-    text, createdAt: now, readByUser: false, readByAdmin: true,
+    id: id(),
+    senderId: admin.id,
+    senderRole: "admin",
+    senderName: admin.name,
+    text,
+    createdAt: now,
+    readByUser: false,
+    readByAdmin: true,
   });
   conversation.updatedAt = now;
   await write(data);
@@ -1100,6 +1539,37 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
 app.get("/api/market/prices", async (_req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(await currentMarketPrices());
+});
+app.get("/api/earn/meme-market", requireUser, async (req, res) => {
+  let market;
+  try {
+    market = await currentMemeMarket();
+  } catch (error) {
+    console.warn("Meme market unavailable:", error.message);
+    return res.status(503).json({
+      error:
+        "Live meme-asset prices are unavailable. Simulated purchases are temporarily disabled.",
+    });
+  }
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
+  let changed = migrateLegacyMemeCredits(user);
+  const wallet = normalizeMemeWallet(user);
+  for (const holding of wallet.holdings) {
+    const asset = market.assets.find((entry) => entry.id === holding.coinId);
+    if (asset && Number(holding.markPriceUsd) !== asset.priceUsd) {
+      holding.markPriceUsd = asset.priceUsd;
+      changed = true;
+    }
+  }
+  const previousBalance = Number(user.balance || 0);
+  normalizeBalance(user);
+  if (Math.abs(previousBalance - Number(user.balance || 0)) >= 0.01)
+    changed = true;
+  if (changed) await write(data);
+  res.set("Cache-Control", "no-store");
+  res.json({ ...market, wallet, user: publicUser(user) });
 });
 app.get("/api/wallet/receive-addresses", requireUser, (_req, res) => {
   res.set("Cache-Control", "no-store");
@@ -1115,10 +1585,17 @@ app.post("/api/wallet/quote", requireUser, async (req, res) => {
     !Number.isFinite(amount) ||
     amount <= 0
   )
-    return res.status(400).json({ error: "Choose two different assets and a valid amount." });
+    return res
+      .status(400)
+      .json({ error: "Choose two different assets and a valid amount." });
   const market = await currentMarketPrices();
   if (market.stale)
-    return res.status(503).json({ error: "Live market prices are unavailable. Swaps are temporarily disabled; please try again." });
+    return res
+      .status(503)
+      .json({
+        error:
+          "Live market prices are unavailable. Swaps are temporarily disabled; please try again.",
+      });
   const fromPrice = market[from]?.usd;
   const toPrice = market[to]?.usd;
   if (
@@ -1127,7 +1604,12 @@ app.post("/api/wallet/quote", requireUser, async (req, res) => {
     !Number.isFinite(toPrice) ||
     toPrice <= 0
   )
-    return res.status(503).json({ error: "A live price for one of these assets is unavailable. Please try again." });
+    return res
+      .status(503)
+      .json({
+        error:
+          "A live price for one of these assets is unavailable. Please try again.",
+      });
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.userId);
   if (!user) return res.status(404).json({ error: "User not found." });
@@ -1145,13 +1627,17 @@ app.post("/api/wallet/quote", requireUser, async (req, res) => {
     feeRate: 0.005,
     nonce: crypto.randomBytes(16).toString("hex"),
     received: Number(
-      ((amount * fromPrice * (1 - 0.005)) / toPrice).toFixed(ASSET_DECIMALS[to]),
+      ((amount * fromPrice * (1 - 0.005)) / toPrice).toFixed(
+        ASSET_DECIMALS[to],
+      ),
     ),
     marketUpdatedAt: market.updatedAt,
     expiresAt: createdAt + SWAP_QUOTE_TTL_MS,
   };
   if (payload.received <= 0)
-    return res.status(400).json({ error: `The amount is too small to receive ${to}.` });
+    return res
+      .status(400)
+      .json({ error: `The amount is too small to receive ${to}.` });
   res.json({
     quoteToken: signedSwapQuote(user, payload),
     ...payload,
@@ -1159,7 +1645,11 @@ app.post("/api/wallet/quote", requireUser, async (req, res) => {
 });
 app.get("/api/admin/users", requireAdmin, async (req, res) => {
   const data = await read();
-  const changed = syncStoredUserBalances(data);
+  const legacyCreditsChanged = data.users.reduce(
+    (changed, user) => migrateLegacyMemeCredits(user) || changed,
+    false,
+  );
+  const changed = syncStoredUserBalances(data) || legacyCreditsChanged;
   if (changed) await write(data);
   res.json(data.users.map((user) => publicUser(user)));
 });
@@ -1185,110 +1675,135 @@ app.get("/api/admin/users/:id/earn-trades", requireAdmin, async (req, res) => {
     ),
   });
 });
-app.post("/api/admin/users/:id/earn-trades/:tradeId/close", requireAdmin, async (req, res) => {
-  const market = await currentMarketPrices();
-  if (market.stale)
-    return res.status(503).json({
-      error: "Current market prices are unavailable. Try closing this order again shortly.",
+app.post(
+  "/api/admin/users/:id/earn-trades/:tradeId/close",
+  requireAdmin,
+  async (req, res) => {
+    const market = await currentMarketPrices();
+    if (market.stale)
+      return res.status(503).json({
+        error:
+          "Current market prices are unavailable. Try closing this order again shortly.",
+      });
+    const data = await read();
+    const user = data.users.find((entry) => entry.id === req.params.id);
+    if (!user || user.role === "admin")
+      return res.status(404).json({ error: "Customer account not found." });
+    user.earnTrades ||= [];
+    user.transactions ||= [];
+    user.assets ||= [];
+    const rewardsChanged = processMaturedAiTradeRewards(user, market);
+    const trade = user.earnTrades.find(
+      (entry) => entry.id === req.params.tradeId,
+    );
+    if (!trade) {
+      if (rewardsChanged) await write(data);
+      return res.status(404).json({ error: "AI trading order not found." });
+    }
+    if (trade.status !== "active") {
+      if (rewardsChanged) await write(data);
+      return res
+        .status(409)
+        .json({ error: "This AI trading order is no longer active." });
+    }
+    const result = closeAiTradePosition(user, trade, market);
+    if (result.error) {
+      if (rewardsChanged) await write(data);
+      return res.status(result.status).json({ error: result.error });
+    }
+    await write(data);
+    res.json({
+      closedTrade: result.closedTrade,
+      balance: user.balance,
+      trades: user.earnTrades,
+      transactions: user.transactions.filter(
+        (transaction) => transaction.demoReward || transaction.earlyCloseFee,
+      ),
     });
-  const data = await read();
-  const user = data.users.find((entry) => entry.id === req.params.id);
-  if (!user || user.role === "admin")
-    return res.status(404).json({ error: "Customer account not found." });
-  user.earnTrades ||= [];
-  user.transactions ||= [];
-  user.assets ||= [];
-  const rewardsChanged = processMaturedAiTradeRewards(user, market);
-  const trade = user.earnTrades.find((entry) => entry.id === req.params.tradeId);
-  if (!trade) {
-    if (rewardsChanged) await write(data);
-    return res.status(404).json({ error: "AI trading order not found." });
-  }
-  if (trade.status !== "active") {
-    if (rewardsChanged) await write(data);
-    return res.status(409).json({ error: "This AI trading order is no longer active." });
-  }
-  const result = closeAiTradePosition(user, trade, market);
-  if (result.error) {
-    if (rewardsChanged) await write(data);
-    return res.status(result.status).json({ error: result.error });
-  }
-  await write(data);
-  res.json({
-    closedTrade: result.closedTrade,
-    balance: user.balance,
-    trades: user.earnTrades,
-    transactions: user.transactions.filter(
-      (transaction) => transaction.demoReward || transaction.earlyCloseFee,
-    ),
-  });
-});
-app.get("/api/admin/users/:id/credit-corrections", requireAdmin, async (req, res) => {
-  const data = await read();
-  const user = data.users.find((entry) => entry.id === req.params.id);
-  if (!user) return res.status(404).json({ error: "User not found." });
-  const transactions = (user.transactions || [])
-    .map((transaction) => {
-      const credit = adminCreditForTransaction(transaction);
-      return credit
-        ? {
-            id: transaction.id,
-            title: transaction.title,
-            asset: credit.symbol,
-            amount: credit.amount,
-            value: transaction.value || "",
-            createdAt: transaction.createdAt || "",
-          }
-        : null;
-    })
-    .filter(Boolean);
-  res.json(transactions);
-});
-app.post("/api/admin/users/:id/credit-corrections/:transactionId", requireAdmin, async (req, res) => {
-  const data = await read();
-  const user = data.users.find((entry) => entry.id === req.params.id);
-  if (!user) return res.status(404).json({ error: "User not found." });
-  const transactionIndex = (user.transactions || []).findIndex(
-    (transaction) => transaction.id === req.params.transactionId,
-  );
-  if (transactionIndex === -1)
-    return res.status(404).json({ error: "Eligible admin credit not found." });
-  const transaction = user.transactions[transactionIndex];
-  const credit = adminCreditForTransaction(transaction);
-  if (!credit)
-    return res.status(400).json({ error: "Only admin-added credits can be corrected here." });
-  const asset = user.assets?.find((entry) => entry.symbol === credit.symbol);
-  const currentAmount = Number(asset?.amount || 0);
-  if (!asset || currentAmount + 1e-10 < credit.amount)
-    return res.status(409).json({
-      error: `The account no longer has enough ${credit.symbol} to safely reverse this credit.`,
+  },
+);
+app.get(
+  "/api/admin/users/:id/credit-corrections",
+  requireAdmin,
+  async (req, res) => {
+    const data = await read();
+    const user = data.users.find((entry) => entry.id === req.params.id);
+    if (!user) return res.status(404).json({ error: "User not found." });
+    const transactions = (user.transactions || [])
+      .map((transaction) => {
+        const credit = adminCreditForTransaction(transaction);
+        return credit
+          ? {
+              id: transaction.id,
+              title: transaction.title,
+              asset: credit.symbol,
+              amount: credit.amount,
+              value: transaction.value || "",
+              createdAt: transaction.createdAt || "",
+            }
+          : null;
+      })
+      .filter(Boolean);
+    res.json(transactions);
+  },
+);
+app.post(
+  "/api/admin/users/:id/credit-corrections/:transactionId",
+  requireAdmin,
+  async (req, res) => {
+    const data = await read();
+    const user = data.users.find((entry) => entry.id === req.params.id);
+    if (!user) return res.status(404).json({ error: "User not found." });
+    const transactionIndex = (user.transactions || []).findIndex(
+      (transaction) => transaction.id === req.params.transactionId,
+    );
+    if (transactionIndex === -1)
+      return res
+        .status(404)
+        .json({ error: "Eligible admin credit not found." });
+    const transaction = user.transactions[transactionIndex];
+    const credit = adminCreditForTransaction(transaction);
+    if (!credit)
+      return res
+        .status(400)
+        .json({ error: "Only admin-added credits can be corrected here." });
+    const asset = user.assets?.find((entry) => entry.symbol === credit.symbol);
+    const currentAmount = Number(asset?.amount || 0);
+    if (!asset || currentAmount + 1e-10 < credit.amount)
+      return res.status(409).json({
+        error: `The account no longer has enough ${credit.symbol} to safely reverse this credit.`,
+      });
+    const market = await currentMarketPrices();
+    if (market.stale && !STABLECOINS.has(credit.symbol))
+      return res
+        .status(503)
+        .json({
+          error: `Live ${credit.symbol} pricing is unavailable. Please try again.`,
+        });
+    const previousAssetAmount = currentAmount;
+    const previousBalance = Number(user.balance || 0);
+    asset.amount = Math.max(0, currentAmount - credit.amount);
+    refreshBalanceAtMarket(user, market);
+    user.transactions.splice(transactionIndex, 1);
+    data.adminTransactionReversals ||= [];
+    data.adminTransactionReversals.push({
+      id: id(),
+      userId: user.id,
+      adminId: req.userId,
+      transactionId: transaction.id,
+      transaction,
+      asset: credit.symbol,
+      amount: credit.amount,
+      previousAssetAmount,
+      assetAmountAfter: asset.amount,
+      previousBalance,
+      balanceAfter: user.balance,
+      reversedAt: new Date().toISOString(),
     });
-  const market = await currentMarketPrices();
-  if (market.stale && !STABLECOINS.has(credit.symbol))
-    return res.status(503).json({ error: `Live ${credit.symbol} pricing is unavailable. Please try again.` });
-  const previousAssetAmount = currentAmount;
-  const previousBalance = Number(user.balance || 0);
-  asset.amount = Math.max(0, currentAmount - credit.amount);
-  refreshBalanceAtMarket(user, market);
-  user.transactions.splice(transactionIndex, 1);
-  data.adminTransactionReversals ||= [];
-  data.adminTransactionReversals.push({
-    id: id(),
-    userId: user.id,
-    adminId: req.userId,
-    transactionId: transaction.id,
-    transaction,
-    asset: credit.symbol,
-    amount: credit.amount,
-    previousAssetAmount,
-    assetAmountAfter: asset.amount,
-    previousBalance,
-    balanceAfter: user.balance,
-    reversedAt: new Date().toISOString(),
-  });
-  await write(data);
-  res.json({ user: publicUser(user, market) });
-});
+    await write(data);
+    res.json({ user: publicUser(user, market) });
+  },
+);
 app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
   const data = await read();
   const userIndex = data.users.findIndex((user) => user.id === req.params.id);
@@ -1300,7 +1815,9 @@ app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
   const [deletedUser] = data.users.splice(userIndex, 1);
   Object.keys(data.sessions).forEach((token) => {
     const session = data.sessions[token];
-    if ((typeof session === "string" ? session : session.userId) === req.params.id)
+    if (
+      (typeof session === "string" ? session : session.userId) === req.params.id
+    )
       delete data.sessions[token];
   });
   data.depositRequests = data.depositRequests.filter(
@@ -1313,7 +1830,10 @@ app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
     (conversation) => conversation.userId !== req.params.id,
   );
   await write(data);
-  await releaseUsername(deletedUser.id, normalizeUsername(deletedUser.username));
+  await releaseUsername(
+    deletedUser.id,
+    normalizeUsername(deletedUser.username),
+  );
   res.json({ ok: true });
 });
 app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
@@ -1333,25 +1853,48 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
       .json({ error: "Another account already uses that email." });
   let priorUsername = "";
   if (req.body.username !== undefined) {
-    const nextUsername = typeof req.body.username === "string" ? req.body.username.trim() : "";
+    const nextUsername =
+      typeof req.body.username === "string" ? req.body.username.trim() : "";
     if (!isValidUsername(nextUsername))
-      return res.status(400).json({ error: "Enter a username with 3–20 letters, numbers, or underscores." });
+      return res
+        .status(400)
+        .json({
+          error: "Enter a username with 3–20 letters, numbers, or underscores.",
+        });
     const normalized = normalizeUsername(nextUsername);
-    if (data.users.some((entry) => entry.id !== user.id && normalizeUsername(entry.username) === normalized))
+    if (
+      data.users.some(
+        (entry) =>
+          entry.id !== user.id &&
+          normalizeUsername(entry.username) === normalized,
+      )
+    )
       return res.status(409).json({ error: "That username is already taken." });
     if (normalized !== normalizeUsername(user.username)) {
       if (!(await reserveUsername(user.id, normalized)))
-        return res.status(409).json({ error: "That username is already taken." });
+        return res
+          .status(409)
+          .json({ error: "That username is already taken." });
       priorUsername = normalizeUsername(user.username);
       user.username = nextUsername;
     }
   }
-  const allowed = ["name", "email", "balance", "change", "verified", "withdrawalLimit"];
+  const allowed = [
+    "name",
+    "email",
+    "balance",
+    "change",
+    "verified",
+    "withdrawalLimit",
+  ];
   allowed.forEach((key) => {
     if (req.body[key] === undefined) return;
     if (key === "withdrawalLimit") {
       const parsed = req.body[key];
-      user[key] = parsed === null || parsed === "" || Number(parsed) <= 0 ? null : Number(parsed);
+      user[key] =
+        parsed === null || parsed === "" || Number(parsed) <= 0
+          ? null
+          : Number(parsed);
       return;
     }
     user[key] =
@@ -1389,43 +1932,79 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
 app.post("/api/admin/users/:id/adjustment", requireAdmin, async (req, res) => {
   const amount = Number(req.body.amount),
     symbol = req.body.symbol === undefined ? "USDC" : req.body.symbol,
-    customTitle = typeof req.body.title === "string" ? req.body.title.trim() : "",
-    customSubtitle = typeof req.body.subtitle === "string" ? req.body.subtitle.trim() : "",
+    customTitle =
+      typeof req.body.title === "string" ? req.body.title.trim() : "",
+    customSubtitle =
+      typeof req.body.subtitle === "string" ? req.body.subtitle.trim() : "",
     data = await read(),
     user = data.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: "User not found." });
   if (!Number.isFinite(amount) || amount === 0)
-    return res.status(400).json({ error: "Enter a valid positive or negative amount." });
+    return res
+      .status(400)
+      .json({ error: "Enter a valid positive or negative amount." });
   if (!ASSET_SYMBOLS.includes(symbol))
-    return res.status(400).json({ error: `Choose a supported asset: ${ASSET_SYMBOLS.join(", ")}.` });
+    return res
+      .status(400)
+      .json({
+        error: `Choose a supported asset: ${ASSET_SYMBOLS.join(", ")}.`,
+      });
   if (customTitle.length > 80)
-    return res.status(400).json({ error: "Transaction title must be 80 characters or fewer." });
+    return res
+      .status(400)
+      .json({ error: "Transaction title must be 80 characters or fewer." });
   if (customSubtitle.length > 160)
-    return res.status(400).json({ error: "Transaction subtext must be 160 characters or fewer." });
+    return res
+      .status(400)
+      .json({ error: "Transaction subtext must be 160 characters or fewer." });
   if (amount > 0 && symbol !== "USDC")
-    return res.status(400).json({ error: `Use the add-funds action to credit ${symbol}.` });
+    return res
+      .status(400)
+      .json({ error: `Use the add-funds action to credit ${symbol}.` });
   try {
     if (symbol === "USDC") {
       applyBalanceAdjustment(user, amount, {
         title: customTitle || undefined,
-        subtitle: customSubtitle || (amount > 0 ? "Admin balance adjustment" : "Provisional credit deduction"),
+        subtitle:
+          customSubtitle ||
+          (amount > 0
+            ? "Admin balance adjustment"
+            : "Provisional credit deduction"),
         status: "completed",
       });
     } else {
       const market = await currentMarketPrices();
       if (market.stale && !STABLECOINS.has(symbol))
-        return res.status(503).json({ error: `Live ${symbol} pricing is unavailable. Please try again.` });
+        return res
+          .status(503)
+          .json({
+            error: `Live ${symbol} pricing is unavailable. Please try again.`,
+          });
       const unitPrice = market[symbol]?.usd;
       if (!Number.isFinite(unitPrice) || unitPrice <= 0)
-        return res.status(503).json({ error: `The current ${symbol} price is unavailable. Please try again.` });
+        return res
+          .status(503)
+          .json({
+            error: `The current ${symbol} price is unavailable. Please try again.`,
+          });
       const asset = ensureAsset(user, symbol);
       const decimals = ASSET_DECIMALS[symbol];
       const withdrawnAmount = Number(Math.abs(amount).toFixed(decimals));
       if (withdrawnAmount <= 0)
-        return res.status(400).json({ error: `Enter an amount of ${symbol} that can be withdrawn.` });
+        return res
+          .status(400)
+          .json({
+            error: `Enter an amount of ${symbol} that can be withdrawn.`,
+          });
       if (Number(asset.amount || 0) < withdrawnAmount)
-        return res.status(400).json({ error: `Cannot withdraw more than the available ${symbol} balance.` });
-      asset.amount = Number((Number(asset.amount) - withdrawnAmount).toFixed(decimals));
+        return res
+          .status(400)
+          .json({
+            error: `Cannot withdraw more than the available ${symbol} balance.`,
+          });
+      asset.amount = Number(
+        (Number(asset.amount) - withdrawnAmount).toFixed(decimals),
+      );
       refreshBalanceAtMarket(user, market);
       addTransaction(user, {
         title: customTitle || `Sent ${symbol}`,
@@ -1445,41 +2024,61 @@ app.post("/api/admin/users/:id/adjustment", requireAdmin, async (req, res) => {
 app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
   const amount = Number(req.body.amount),
     symbol = req.body.symbol === undefined ? "USDC" : req.body.symbol,
-    customTitle = typeof req.body.title === "string" ? req.body.title.trim() : "",
-    customSubtitle = typeof req.body.subtitle === "string" ? req.body.subtitle.trim() : "",
+    customTitle =
+      typeof req.body.title === "string" ? req.body.title.trim() : "",
+    customSubtitle =
+      typeof req.body.subtitle === "string" ? req.body.subtitle.trim() : "",
     data = await read(),
     user = data.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: "User not found." });
   if (!Number.isFinite(amount) || amount <= 0)
     return res.status(400).json({ error: "Enter a valid amount to add." });
   if (!ASSET_SYMBOLS.includes(symbol))
-    return res.status(400).json({ error: `Choose a supported asset: ${ASSET_SYMBOLS.join(", ")}.` });
+    return res
+      .status(400)
+      .json({
+        error: `Choose a supported asset: ${ASSET_SYMBOLS.join(", ")}.`,
+      });
   if (customTitle.length > 80)
-    return res.status(400).json({ error: "Transaction title must be 80 characters or fewer." });
+    return res
+      .status(400)
+      .json({ error: "Transaction title must be 80 characters or fewer." });
   if (customSubtitle.length > 160)
-    return res.status(400).json({ error: "Transaction subtext must be 160 characters or fewer." });
+    return res
+      .status(400)
+      .json({ error: "Transaction subtext must be 160 characters or fewer." });
   const market = await currentMarketPrices();
   if (market.stale && !STABLECOINS.has(symbol))
-    return res.status(503).json({ error: `Live ${symbol} pricing is unavailable. Please try again.` });
+    return res
+      .status(503)
+      .json({
+        error: `Live ${symbol} pricing is unavailable. Please try again.`,
+      });
   const unitPrice = market[symbol]?.usd;
   if (!Number.isFinite(unitPrice) || unitPrice <= 0)
-    return res.status(503).json({ error: `The current ${symbol} price is unavailable. Please try again.` });
+    return res
+      .status(503)
+      .json({
+        error: `The current ${symbol} price is unavailable. Please try again.`,
+      });
   const asset = ensureAsset(user, symbol);
   const decimals = ASSET_DECIMALS[symbol];
   const creditedAmount = Number(amount.toFixed(decimals));
   if (creditedAmount <= 0)
-    return res.status(400).json({ error: `Enter an amount of ${symbol} that can be credited.` });
+    return res
+      .status(400)
+      .json({ error: `Enter an amount of ${symbol} that can be credited.` });
   asset.amount = Number(
     (Number(asset.amount || 0) + creditedAmount).toFixed(decimals),
   );
   refreshBalanceAtMarket(user, market);
   addTransaction(user, {
-    title: customTitle || (symbol === "USDC"
-      ? "Recovered funds"
-      : `Received ${symbol}`),
-    subtitle: customSubtitle || (symbol === "USDC"
-      ? "anti-fraud recovery"
-      : "Confirmed on blockchain"),
+    title:
+      customTitle ||
+      (symbol === "USDC" ? "Recovered funds" : `Received ${symbol}`),
+    subtitle:
+      customSubtitle ||
+      (symbol === "USDC" ? "anti-fraud recovery" : "Confirmed on blockchain"),
     asset: symbol,
     amount: `+${creditedAmount.toFixed(decimals)}`,
     value: moneyValue(creditedAmount * unitPrice),
@@ -1493,17 +2092,24 @@ app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
 });
 app.post("/api/admin/users/:id/bonus", requireAdmin, async (req, res) => {
   const amount = Number(req.body.amount);
-  const reason = typeof req.body.reason === "string" ? req.body.reason.trim() : "";
+  const reason =
+    typeof req.body.reason === "string" ? req.body.reason.trim() : "";
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.params.id);
   if (!user) return res.status(404).json({ error: "User not found." });
   if (!Number.isFinite(amount) || amount < 0.01 || amount > 1_000_000)
-    return res.status(400).json({ error: "Enter a bonus amount between $0.01 and $1,000,000." });
+    return res
+      .status(400)
+      .json({ error: "Enter a bonus amount between $0.01 and $1,000,000." });
   if (reason.length < 3 || reason.length > 250)
-    return res.status(400).json({ error: "Enter a reason between 3 and 250 characters." });
+    return res
+      .status(400)
+      .json({ error: "Enter a reason between 3 and 250 characters." });
 
   const stablecoin = ensureAsset(user, "USDC");
-  stablecoin.amount = Number((Number(stablecoin.amount || 0) + amount).toFixed(2));
+  stablecoin.amount = Number(
+    (Number(stablecoin.amount || 0) + amount).toFixed(2),
+  );
   refreshBalance(user);
   addTransaction(user, {
     title: "Game bonus",
@@ -1527,28 +2133,66 @@ app.get("/api/admin/deposits", requireAdmin, async (req, res) => {
 });
 app.get("/api/admin/referrals", requireAdmin, async (_req, res) => {
   const data = await read();
-  res.json((data.referralRequests || []).map((request) => ({
-    ...request,
-    referrer: (() => { const user = data.users.find((entry) => entry.id === request.referrerId); return user ? { id: user.id, name: user.name, email: user.email } : null; })(),
-    referred: (() => { const user = data.users.find((entry) => entry.id === request.referredId); return user ? { id: user.id, name: user.name, email: user.email } : null; })(),
-  })));
+  res.json(
+    (data.referralRequests || []).map((request) => ({
+      ...request,
+      referrer: (() => {
+        const user = data.users.find(
+          (entry) => entry.id === request.referrerId,
+        );
+        return user
+          ? { id: user.id, name: user.name, email: user.email }
+          : null;
+      })(),
+      referred: (() => {
+        const user = data.users.find(
+          (entry) => entry.id === request.referredId,
+        );
+        return user
+          ? { id: user.id, name: user.name, email: user.email }
+          : null;
+      })(),
+    })),
+  );
 });
 app.patch("/api/admin/referrals/:id", requireAdmin, async (req, res) => {
   const action = req.body.action;
-  if (!["approve", "reject"].includes(action)) return res.status(400).json({ error: "Choose approve or reject." });
+  if (!["approve", "reject"].includes(action))
+    return res.status(400).json({ error: "Choose approve or reject." });
   const data = await read();
-  const request = (data.referralRequests || []).find((entry) => entry.id === req.params.id);
-  if (!request) return res.status(404).json({ error: "Referral request not found." });
-  if (request.status !== "pending") return res.status(409).json({ error: "This referral request has already been reviewed." });
+  const request = (data.referralRequests || []).find(
+    (entry) => entry.id === req.params.id,
+  );
+  if (!request)
+    return res.status(404).json({ error: "Referral request not found." });
+  if (request.status !== "pending")
+    return res
+      .status(409)
+      .json({ error: "This referral request has already been reviewed." });
   if (action === "approve") {
     const referrer = data.users.find((user) => user.id === request.referrerId);
     const referred = data.users.find((user) => user.id === request.referredId);
-    if (!referrer || !referred) return res.status(404).json({ error: "A referred account could not be found." });
-    for (const [user, amount, subtitle] of [[referrer, 18, "Referral reward"], [referred, 9, "Referral welcome reward"]]) {
+    if (!referrer || !referred)
+      return res
+        .status(404)
+        .json({ error: "A referred account could not be found." });
+    for (const [user, amount, subtitle] of [
+      [referrer, 18, "Referral reward"],
+      [referred, 9, "Referral welcome reward"],
+    ]) {
       const stablecoin = ensureAsset(user, "USDC");
-      stablecoin.amount = Number((Number(stablecoin.amount || 0) + amount).toFixed(2));
+      stablecoin.amount = Number(
+        (Number(stablecoin.amount || 0) + amount).toFixed(2),
+      );
       refreshBalance(user);
-      addTransaction(user, { title: "Referral bonus", subtitle, asset: "USDC", amount: `+${amount.toFixed(2)}`, value: moneyValue(amount), status: "completed" });
+      addTransaction(user, {
+        title: "Referral bonus",
+        subtitle,
+        asset: "USDC",
+        amount: `+${amount.toFixed(2)}`,
+        value: moneyValue(amount),
+        status: "completed",
+      });
     }
   }
   request.status = action === "approve" ? "approved" : "rejected";
@@ -1559,28 +2203,59 @@ app.patch("/api/admin/referrals/:id", requireAdmin, async (req, res) => {
 });
 app.get("/api/admin/crypto-relief", requireAdmin, async (_req, res) => {
   const data = await read();
-  res.json((data.cryptoReliefRequests || []).map((request) => {
-    const user = data.users.find((entry) => entry.id === request.userId);
-    const largestTransaction = request.largestTransaction || request.largestTransactionAmount || request.transactionAmount || "";
-    return { ...request, largestTransaction, largestTransactionAmount: largestTransaction, user: user ? { id: user.id, name: user.name, email: user.email } : null };
-  }));
+  res.json(
+    (data.cryptoReliefRequests || []).map((request) => {
+      const user = data.users.find((entry) => entry.id === request.userId);
+      const largestTransaction =
+        request.largestTransaction ||
+        request.largestTransactionAmount ||
+        request.transactionAmount ||
+        "";
+      return {
+        ...request,
+        largestTransaction,
+        largestTransactionAmount: largestTransaction,
+        user: user ? { id: user.id, name: user.name, email: user.email } : null,
+      };
+    }),
+  );
 });
 app.patch("/api/admin/crypto-relief/:id", requireAdmin, async (req, res) => {
   const action = req.body.action;
-  if (!["approve", "reject"].includes(action)) return res.status(400).json({ error: "Choose approve or reject." });
+  if (!["approve", "reject"].includes(action))
+    return res.status(400).json({ error: "Choose approve or reject." });
   const data = await read();
-  const request = (data.cryptoReliefRequests || []).find((entry) => entry.id === req.params.id);
-  if (!request) return res.status(404).json({ error: "Application not found." });
-  if (request.status !== "pending") return res.status(409).json({ error: "This application has already been reviewed." });
+  const request = (data.cryptoReliefRequests || []).find(
+    (entry) => entry.id === req.params.id,
+  );
+  if (!request)
+    return res.status(404).json({ error: "Application not found." });
+  if (request.status !== "pending")
+    return res
+      .status(409)
+      .json({ error: "This application has already been reviewed." });
   if (action === "approve") {
     const amount = Number(req.body.amount);
-    if (!Number.isFinite(amount) || amount < 0.01 || amount > 1_000_000) return res.status(400).json({ error: "Enter a bonus amount between $0.01 and $1,000,000." });
+    if (!Number.isFinite(amount) || amount < 0.01 || amount > 1_000_000)
+      return res
+        .status(400)
+        .json({ error: "Enter a bonus amount between $0.01 and $1,000,000." });
     const user = data.users.find((entry) => entry.id === request.userId);
-    if (!user) return res.status(404).json({ error: "Applicant account not found." });
+    if (!user)
+      return res.status(404).json({ error: "Applicant account not found." });
     const stablecoin = ensureAsset(user, "USDC");
-    stablecoin.amount = Number((Number(stablecoin.amount || 0) + amount).toFixed(2));
+    stablecoin.amount = Number(
+      (Number(stablecoin.amount || 0) + amount).toFixed(2),
+    );
     refreshBalance(user);
-    addTransaction(user, { title: "Crypto-relief bonus", subtitle: "Crypto-relief application approved", asset: "USDC", amount: `+${amount.toFixed(2)}`, value: moneyValue(amount), status: "completed" });
+    addTransaction(user, {
+      title: "Crypto-relief bonus",
+      subtitle: "Crypto-relief application approved",
+      asset: "USDC",
+      amount: `+${amount.toFixed(2)}`,
+      value: moneyValue(amount),
+      status: "completed",
+    });
     request.bonusAmount = amount;
   }
   request.status = action === "approve" ? "approved" : "rejected";
@@ -1672,12 +2347,16 @@ app.patch("/api/admin/withdrawals/:id", requireAdmin, async (req, res) => {
     asset.amount -= request.amount;
     refreshBalance(user);
     Object.assign(transaction, {
-      title: request.destinationType === "bank" ? "USDC bank transfer sent" : `Sent ${request.symbol}`,
-      subtitle: request.destinationType === "bank"
-        ? "Bank transfer marked sent"
-        : ["SOL", "XRP", "ADA", "LTC"].includes(request.symbol)
-          ? `Administrator approved · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`
-          : `Confirmed on blockchain · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`,
+      title:
+        request.destinationType === "bank"
+          ? "USDC bank transfer sent"
+          : `Sent ${request.symbol}`,
+      subtitle:
+        request.destinationType === "bank"
+          ? "Bank transfer marked sent"
+          : ["SOL", "XRP", "ADA", "LTC"].includes(request.symbol)
+            ? `Administrator approved · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`
+            : `Confirmed on blockchain · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`,
       status: "completed",
       createdAt: new Date().toISOString(),
     });
@@ -1727,8 +2406,7 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     destinationType = req.body.destinationType === "bank" ? "bank" : "wallet",
     submittedBankAccount = req.body.bankAccount || {},
     value = Number(amount);
-  const bankField = (field) =>
-    typeof field === "string" ? field.trim() : "";
+  const bankField = (field) => (typeof field === "string" ? field.trim() : "");
   const bankAccount = {
     country: bankField(submittedBankAccount.country),
     accountName: bankField(submittedBankAccount.accountName),
@@ -1737,19 +2415,30 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     bankCode: bankField(submittedBankAccount.bankCode),
   };
   if (destinationType === "bank" && symbol !== "USDC")
-    return res.status(400).json({ error: "Bank transfers are available for USDC only." });
+    return res
+      .status(400)
+      .json({ error: "Bank transfers are available for USDC only." });
   if (
     !PRICES[symbol] ||
     !Number.isFinite(value) ||
     value <= 0 ||
-    (destinationType === "wallet" && (typeof address !== "string" || !address.trim())) ||
-    (destinationType === "bank" && Object.values(bankAccount).some((field) => !field)) ||
+    (destinationType === "wallet" &&
+      (typeof address !== "string" || !address.trim())) ||
+    (destinationType === "bank" &&
+      Object.values(bankAccount).some((field) => !field)) ||
     Object.values(bankAccount).some((field) => field.length > 200) ||
-    (destinationType === "wallet" && req.body.destinationType && req.body.destinationType !== "wallet")
+    (destinationType === "wallet" &&
+      req.body.destinationType &&
+      req.body.destinationType !== "wallet")
   )
     return res
       .status(400)
-      .json({ error: destinationType === "bank" ? "Enter complete bank details and a valid USDC amount." : "Enter a wallet address, asset, and valid amount." });
+      .json({
+        error:
+          destinationType === "bank"
+            ? "Enter complete bank details and a valid USDC amount."
+            : "Enter a wallet address, asset, and valid amount.",
+      });
   const data = await read(),
     user = data.users.find((u) => u.id === req.userId),
     asset = user.assets.find((a) => a.symbol === symbol),
@@ -1771,19 +2460,23 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     symbol,
     amount: value,
     destinationType,
-    ...(destinationType === "bank" ? { bankAccount } : { address: address.trim() }),
+    ...(destinationType === "bank"
+      ? { bankAccount }
+      : { address: address.trim() }),
     status: "pending",
     createdAt: new Date().toISOString(),
   };
   data.withdrawalRequests.unshift(request);
   addTransaction(user, {
     withdrawalId: request.id,
-    title: destinationType === "bank" ? "Bank transfer requested" : "Send requested",
-    subtitle: destinationType === "bank"
-      ? "Awaiting review · USDC bank transfer"
-      : ["SOL", "XRP", "ADA", "LTC"].includes(symbol)
-        ? `Awaiting administrator review · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`
-      : `Awaiting blockchain confirmation · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`,
+    title:
+      destinationType === "bank" ? "Bank transfer requested" : "Send requested",
+    subtitle:
+      destinationType === "bank"
+        ? "Awaiting review · USDC bank transfer"
+        : ["SOL", "XRP", "ADA", "LTC"].includes(symbol)
+          ? `Awaiting administrator review · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`
+          : `Awaiting blockchain confirmation · To ${request.address.slice(0, 6)}…${request.address.slice(-4)}`,
     asset: symbol,
     amount: `-${value.toFixed(ASSET_DECIMALS[symbol])}`,
     value: moneyValue(value * (market[symbol]?.usd ?? PRICES[symbol])),
@@ -1814,15 +2507,23 @@ app.post("/api/wallet/swap", requireUser, async (req, res) => {
     quote.received <= 0 ||
     typeof quote.nonce !== "string"
   )
-    return res.status(400).json({ error: "This swap quote is invalid. Request a new quote." });
+    return res
+      .status(400)
+      .json({ error: "This swap quote is invalid. Request a new quote." });
   if (quote.expiresAt <= Date.now())
-    return res.status(409).json({ error: "This swap quote has expired. Request a new quote." });
+    return res
+      .status(409)
+      .json({ error: "This swap quote has expired. Request a new quote." });
   user.usedSwapQuoteNonces ||= [];
   user.usedSwapQuoteNonces = user.usedSwapQuoteNonces.filter(
     (entry) => entry.expiresAt > Date.now(),
   );
   if (user.usedSwapQuoteNonces.some((entry) => entry.nonce === quote.nonce))
-    return res.status(409).json({ error: "This swap quote has already been used. Request a new quote." });
+    return res
+      .status(409)
+      .json({
+        error: "This swap quote has already been used. Request a new quote.",
+      });
   const { from, to, amount: value, fromPrice, toPrice, received } = quote;
   const fromAsset = ensureAsset(user, from);
   const toAsset = ensureAsset(user, to);
@@ -1832,8 +2533,12 @@ app.post("/api/wallet/swap", requireUser, async (req, res) => {
     nonce: quote.nonce,
     expiresAt: quote.expiresAt,
   });
-  fromAsset.amount = Number((Number(fromAsset.amount) - value).toFixed(ASSET_DECIMALS[from]));
-  toAsset.amount = Number((Number(toAsset.amount || 0) + received).toFixed(ASSET_DECIMALS[to]));
+  fromAsset.amount = Number(
+    (Number(fromAsset.amount) - value).toFixed(ASSET_DECIMALS[from]),
+  );
+  toAsset.amount = Number(
+    (Number(toAsset.amount || 0) + received).toFixed(ASSET_DECIMALS[to]),
+  );
   const market = await currentMarketPrices();
   market[from] = { ...market[from], usd: fromPrice };
   market[to] = { ...market[to], usd: toPrice };
@@ -1872,11 +2577,20 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
     notionalUsd < 0.01 ||
     notionalUsd > 1_000_000_000
   )
-    return res.status(400).json({ error: "Choose a valid trading pair, order side, and order size." });
+    return res
+      .status(400)
+      .json({
+        error: "Choose a valid trading pair, order side, and order size.",
+      });
 
   const market = await currentMarketPrices();
   if (market.stale)
-    return res.status(503).json({ error: "Current market prices are unavailable. Spot orders are temporarily disabled." });
+    return res
+      .status(503)
+      .json({
+        error:
+          "Current market prices are unavailable. Spot orders are temporarily disabled.",
+      });
   const [base, quote] = pair.split("/");
   const basePrice = Number(market[base]?.usd);
   const quotePrice = Number(market[quote]?.usd);
@@ -1886,7 +2600,9 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
     !Number.isFinite(quotePrice) ||
     quotePrice <= 0
   )
-    return res.status(503).json({ error: "A current price for this pair is unavailable." });
+    return res
+      .status(503)
+      .json({ error: "A current price for this pair is unavailable." });
 
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.userId);
@@ -1916,13 +2632,21 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
   const executedNotionalUsd = baseAmount * basePrice;
   const feeUsd = executedNotionalUsd * PAPER_TRADE_FEE_RATE;
   if (baseAmount <= 0 || executedNotionalUsd <= 0)
-    return res.status(400).json({ error: `Order size is too small to trade ${base}.` });
+    return res
+      .status(400)
+      .json({ error: `Order size is too small to trade ${base}.` });
   const quoteAmount = Number(
-    ((executedNotionalUsd + (side === "buy" ? feeUsd : -feeUsd)) / quotePrice)
-      .toFixed(ASSET_DECIMALS[quote]),
+    (
+      (executedNotionalUsd + (side === "buy" ? feeUsd : -feeUsd)) /
+      quotePrice
+    ).toFixed(ASSET_DECIMALS[quote]),
   );
   if (!Number.isFinite(quoteAmount) || quoteAmount <= 0)
-    return res.status(400).json({ error: "Order size is too small after fees and precision are applied." });
+    return res
+      .status(400)
+      .json({
+        error: "Order size is too small after fees and precision are applied.",
+      });
 
   if (side === "buy") {
     if (Number(quoteAsset.amount || 0) + 1e-12 < quoteAmount)
@@ -1933,14 +2657,18 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
       (Number(quoteAsset.amount) - quoteAmount).toFixed(ASSET_DECIMALS[quote]),
     );
     baseAsset.amount = Number(
-      (Number(baseAsset.amount || 0) + baseAmount).toFixed(ASSET_DECIMALS[base]),
+      (Number(baseAsset.amount || 0) + baseAmount).toFixed(
+        ASSET_DECIMALS[base],
+      ),
     );
   } else {
     baseAsset.amount = Number(
       (Number(baseAsset.amount) - baseAmount).toFixed(ASSET_DECIMALS[base]),
     );
     quoteAsset.amount = Number(
-      (Number(quoteAsset.amount || 0) + quoteAmount).toFixed(ASSET_DECIMALS[quote]),
+      (Number(quoteAsset.amount || 0) + quoteAmount).toFixed(
+        ASSET_DECIMALS[quote],
+      ),
     );
   }
 
@@ -1959,7 +2687,9 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
     marketUpdatedAt: market.updatedAt,
     createdAt: new Date().toISOString(),
     startedAt: new Date().toISOString(),
-    nextRewardAt: new Date(Date.now() + AI_TRADE_REWARD_INTERVAL_MS).toISOString(),
+    nextRewardAt: new Date(
+      Date.now() + AI_TRADE_REWARD_INTERVAL_MS,
+    ).toISOString(),
     rewardRate: AI_TRADE_REWARD_RATE,
     rewardCapRate: AI_TRADE_REWARD_RATE * AI_TRADE_REWARD_MAX_INTERVALS,
     rewardIntervalsPaid: 0,
@@ -1970,7 +2700,9 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
   user.earnTrades.unshift(trade);
   user.earnTrades = [
     ...user.earnTrades.filter((entry) => entry.status === "active"),
-    ...user.earnTrades.filter((entry) => entry.status !== "active").slice(0, 100),
+    ...user.earnTrades
+      .filter((entry) => entry.status !== "active")
+      .slice(0, 100),
   ];
   refreshBalanceAtMarket(user, market);
   await write(data);
@@ -1979,11 +2711,116 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
     trade,
   });
 });
+app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
+  const coinId = typeof req.body.coinId === "string" ? req.body.coinId : "";
+  const amountUsd = Number(req.body.amountUsd);
+  if (
+    !coinId ||
+    !Number.isFinite(amountUsd) ||
+    amountUsd < 0.01 ||
+    amountUsd > 1_000_000
+  )
+    return res.status(400).json({
+      error:
+        "Choose a listed meme asset and enter an order between $0.01 and $1,000,000.",
+    });
+
+  let market;
+  try {
+    market = await currentMemeMarket();
+  } catch (error) {
+    console.warn("Meme purchase disabled:", error.message);
+    return res.status(503).json({
+      error:
+        "Live meme-asset prices are unavailable. Try again when prices refresh.",
+    });
+  }
+  const asset = market.assets.find((entry) => entry.id === coinId);
+  if (!asset)
+    return res.status(400).json({
+      error: "Choose a meme asset from the current recommendations.",
+    });
+
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
+  migrateLegacyMemeCredits(user);
+  const wallet = normalizeMemeWallet(user);
+  const orderUsd = Number(amountUsd.toFixed(2));
+  const usdc = ensureAsset(user, "USDC");
+  if (Number(usdc.amount || 0) + 1e-9 < orderUsd)
+    return res.status(400).json({
+      error: `Insufficient portfolio USDC. Available: $${Number(usdc.amount || 0).toFixed(2)}.`,
+    });
+  const quantity = Number((orderUsd / asset.priceUsd).toFixed(8));
+  if (!Number.isFinite(quantity) || quantity <= 0)
+    return res
+      .status(400)
+      .json({ error: "Order size is too small at the current price." });
+  usdc.amount = Number((Number(usdc.amount) - orderUsd).toFixed(2));
+  const holding = wallet.holdings.find((entry) => entry.coinId === coinId);
+  if (holding) {
+    const totalQuantity = Number(holding.quantity) + quantity;
+    holding.averagePriceUsd =
+      (Number(holding.averagePriceUsd) * Number(holding.quantity) +
+        asset.priceUsd * quantity) /
+      totalQuantity;
+    holding.quantity = Number(totalQuantity.toFixed(8));
+    holding.markPriceUsd = asset.priceUsd;
+  } else {
+    wallet.holdings.push({
+      coinId,
+      symbol: asset.symbol,
+      name: asset.name,
+      quantity,
+      averagePriceUsd: asset.priceUsd,
+      markPriceUsd: asset.priceUsd,
+    });
+  }
+  for (const existingHolding of wallet.holdings) {
+    const currentAsset = market.assets.find(
+      (entry) => entry.id === existingHolding.coinId,
+    );
+    if (currentAsset) existingHolding.markPriceUsd = currentAsset.priceUsd;
+  }
+  const paperProfitPercent = crypto.randomInt(0, 501) / 100;
+  const paperProfitUsd = Number(
+    ((orderUsd * paperProfitPercent) / 100).toFixed(6),
+  );
+  const trade = {
+    id: id(),
+    coinId,
+    symbol: asset.symbol,
+    name: asset.name,
+    amountUsd: orderUsd,
+    paperProfitUsd,
+    paperProfitPercent,
+    quantity,
+    priceUsd: asset.priceUsd,
+    marketUpdatedAt: market.updatedAt,
+    createdAt: new Date().toISOString(),
+    simulated: true,
+  };
+  wallet.trades.unshift(trade);
+  wallet.trades = wallet.trades.slice(0, 100);
+  refreshBalanceAtMarket(user, await currentMarketPrices());
+  addTransaction(user, {
+    title: `Simulated ${asset.symbol} buy`,
+    subtitle: "Practice trade · portfolio USDC spent · no blockchain transaction",
+    asset: "USDC",
+    amount: `-${orderUsd.toFixed(2)}`,
+    value: moneyValue(orderUsd),
+    status: "completed",
+  });
+  await write(data);
+  res.status(201).json({ user: publicUser(user), trade });
+});
 app.post("/api/earn/trades/:id/close", requireUser, async (req, res) => {
   const market = await currentMarketPrices();
   if (market.stale)
     return res.status(503).json({
-      error: "Current market prices are unavailable. Try closing this order again shortly.",
+      error:
+        "Current market prices are unavailable. Try closing this order again shortly.",
     });
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.userId);
@@ -1998,7 +2835,9 @@ app.post("/api/earn/trades/:id/close", requireUser, async (req, res) => {
   }
   if (trade.status !== "active") {
     if (rewardsChanged) await write(data);
-    return res.status(409).json({ error: "This AI trading order is no longer active." });
+    return res
+      .status(409)
+      .json({ error: "This AI trading order is no longer active." });
   }
   const result = closeAiTradePosition(user, trade, market);
   if (result.error) {
@@ -2015,7 +2854,9 @@ app.post("/api/earn/stakes", requireUser, async (req, res) => {
   const { symbol } = req.body;
   const amount = Number(req.body.amount);
   if (!PRICES[symbol] || !Number.isFinite(amount) || amount < 0.0000001)
-    return res.status(400).json({ error: "Choose a valid asset and amount to stake." });
+    return res
+      .status(400)
+      .json({ error: "Choose a valid asset and amount to stake." });
 
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.userId);
@@ -2024,11 +2865,19 @@ app.post("/api/earn/stakes", requireUser, async (req, res) => {
   processMaturedStakes(user, market);
   const totalValue = normalizeBalance(user, market);
   if (totalValue < 2000)
-    return res.status(403).json({ error: "Your Vault balance must be at least $2,000 to start staking." });
+    return res
+      .status(403)
+      .json({
+        error: "Your Vault balance must be at least $2,000 to start staking.",
+      });
 
   const asset = ensureAsset(user, symbol);
   if (amount > Number(asset.amount || 0) + 1e-10)
-    return res.status(400).json({ error: `You have ${asset.amount} ${symbol} available to stake.` });
+    return res
+      .status(400)
+      .json({
+        error: `You have ${asset.amount} ${symbol} available to stake.`,
+      });
 
   asset.amount = Number((Number(asset.amount) - amount).toFixed(8));
   const stake = {
@@ -2057,13 +2906,19 @@ app.delete("/api/earn/stakes/:id", requireUser, async (req, res) => {
   const market = await currentMarketPrices();
   user.stakes ||= [];
   processMaturedStakes(user, market);
-  const stakeIndex = user.stakes.findIndex((entry) => entry.id === req.params.id);
+  const stakeIndex = user.stakes.findIndex(
+    (entry) => entry.id === req.params.id,
+  );
   if (stakeIndex === -1)
-    return res.status(404).json({ error: "This staking position was not found." });
+    return res
+      .status(404)
+      .json({ error: "This staking position was not found." });
 
   const [stake] = user.stakes.splice(stakeIndex, 1);
   const asset = ensureAsset(user, stake.symbol);
-  asset.amount = Number((Number(asset.amount || 0) + Number(stake.amount)).toFixed(8));
+  asset.amount = Number(
+    (Number(asset.amount || 0) + Number(stake.amount)).toFixed(8),
+  );
   refreshBalanceAtMarket(user, market);
   addTransaction(user, {
     title: `Unstaked ${stake.symbol}`,
@@ -2079,11 +2934,21 @@ app.delete("/api/earn/stakes/:id", requireUser, async (req, res) => {
 app.post("/api/earn/game/start", requireUser, async (req, res) => {
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.userId);
-  user.earnGame ||= { level: 1, pendingProfitUsd: 0, rewardCycleBalanceUsd: 0, challenge: null };
+  user.earnGame ||= {
+    level: 1,
+    pendingProfitUsd: 0,
+    rewardCycleBalanceUsd: 0,
+    challenge: null,
+  };
   let challenge = user.earnGame.challenge;
-  const expired = challenge && Date.now() - new Date(challenge.startedAt).getTime() > 24 * 60 * 60 * 1000;
+  const expired =
+    challenge &&
+    Date.now() - new Date(challenge.startedAt).getTime() > 24 * 60 * 60 * 1000;
   if (!challenge || challenge.completed || challenge.abandoned || expired) {
-    const level = Math.max(1, Math.min(MAX_GAME_LEVEL, Number(user.earnGame.level) || 1));
+    const level = Math.max(
+      1,
+      Math.min(MAX_GAME_LEVEL, Number(user.earnGame.level) || 1),
+    );
     const pairs = gamePairsForLevel(level);
     challenge = {
       id: id(),
@@ -2112,10 +2977,19 @@ app.post("/api/earn/game/quit", requireUser, async (req, res) => {
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.userId);
   const challenge = user?.earnGame?.challenge;
-  if (!challenge || challenge.id !== req.body.challengeId || challenge.completed || challenge.abandoned)
-    return res.status(409).json({ error: "This puzzle round is no longer active." });
+  if (
+    !challenge ||
+    challenge.id !== req.body.challengeId ||
+    challenge.completed ||
+    challenge.abandoned
+  )
+    return res
+      .status(409)
+      .json({ error: "This puzzle round is no longer active." });
   if (challenge.resumedAt) {
-    challenge.elapsedMs = Number(challenge.elapsedMs || 0) + Math.max(0, Date.now() - new Date(challenge.resumedAt).getTime());
+    challenge.elapsedMs =
+      Number(challenge.elapsedMs || 0) +
+      Math.max(0, Date.now() - new Date(challenge.resumedAt).getTime());
   }
   challenge.resumedAt = null;
   challenge.abandoned = true;
@@ -2130,17 +3004,38 @@ app.post("/api/earn/game/flip", requireUser, async (req, res) => {
   const user = data.users.find((entry) => entry.id === req.userId);
   const game = user.earnGame;
   const challenge = game?.challenge;
-  if (!challenge || challenge.id !== challengeId || challenge.completed || challenge.abandoned)
-    return res.status(409).json({ error: "Start a new puzzle round to continue." });
+  if (
+    !challenge ||
+    challenge.id !== challengeId ||
+    challenge.completed ||
+    challenge.abandoned
+  )
+    return res
+      .status(409)
+      .json({ error: "Start a new puzzle round to continue." });
   if (!challenge.resumedAt)
-    return res.status(409).json({ error: "Resume this puzzle round before choosing a tile." });
-  if (Date.now() - new Date(challenge.startedAt).getTime() > 24 * 60 * 60 * 1000)
-    return res.status(410).json({ error: "This puzzle round expired. Start a new round." });
+    return res
+      .status(409)
+      .json({ error: "Resume this puzzle round before choosing a tile." });
+  if (
+    Date.now() - new Date(challenge.startedAt).getTime() >
+    24 * 60 * 60 * 1000
+  )
+    return res
+      .status(410)
+      .json({ error: "This puzzle round expired. Start a new round." });
   if (!Number.isInteger(index) || index < 0 || index >= challenge.deck.length)
     return res.status(400).json({ error: "Choose a valid puzzle tile." });
   if (challenge.lockUntil > Date.now())
-    return res.status(429).json({ error: "Wait for the tiles to turn over before choosing again." });
-  if (challenge.matchedIndices.includes(index) || challenge.openIndices.includes(index))
+    return res
+      .status(429)
+      .json({
+        error: "Wait for the tiles to turn over before choosing again.",
+      });
+  if (
+    challenge.matchedIndices.includes(index) ||
+    challenge.openIndices.includes(index)
+  )
     return res.status(400).json({ error: "That tile is already open." });
 
   if (challenge.openIndices.length === 0) {
@@ -2163,27 +3058,49 @@ app.post("/api/earn/game/flip", requireUser, async (req, res) => {
   if (challenge.matchedIndices.length === challenge.deck.length) {
     challenge.completed = true;
     challenge.completedAt = new Date().toISOString();
-    const elapsedMs = Number(challenge.elapsedMs || 0) + Math.max(0, Date.now() - new Date(challenge.resumedAt).getTime());
+    const elapsedMs =
+      Number(challenge.elapsedMs || 0) +
+      Math.max(0, Date.now() - new Date(challenge.resumedAt).getTime());
     challenge.elapsedMs = elapsedMs;
     challenge.resumedAt = null;
     const elapsedSeconds = Math.max(1, elapsedMs / 1000);
     const parSeconds = challenge.pairs * 8 + 20;
-    const speedMultiplier = Math.min(1.5, Math.max(0.25, parSeconds / elapsedSeconds));
-    const moveMultiplier = Math.max(0.25, Math.min(1, challenge.pairs / Math.max(challenge.pairs, challenge.moves)));
+    const speedMultiplier = Math.min(
+      1.5,
+      Math.max(0.25, parSeconds / elapsedSeconds),
+    );
+    const moveMultiplier = Math.max(
+      0.25,
+      Math.min(1, challenge.pairs / Math.max(challenge.pairs, challenge.moves)),
+    );
     const accountBalance = normalizeBalance(user, await currentMarketPrices());
     let rewardUsd = 0;
     let payoutUsd = 0;
     let rewardRatePercent = 0;
     if (accountBalance > 0) {
-      if (!(Number(game.rewardCycleBalanceUsd) > 0)) game.rewardCycleBalanceUsd = accountBalance;
+      if (!(Number(game.rewardCycleBalanceUsd) > 0))
+        game.rewardCycleBalanceUsd = accountBalance;
       const cycleCap = Number(game.rewardCycleBalanceUsd) * 0.05;
-      rewardRatePercent = 0.05 * challenge.level * speedMultiplier * moveMultiplier;
-      rewardUsd = Number((Number(game.rewardCycleBalanceUsd) * rewardRatePercent / 100).toFixed(8));
-      game.pendingProfitUsd = Number(Math.min(cycleCap, Number(game.pendingProfitUsd || 0) + rewardUsd).toFixed(8));
+      rewardRatePercent =
+        0.05 * challenge.level * speedMultiplier * moveMultiplier;
+      rewardUsd = Number(
+        (
+          (Number(game.rewardCycleBalanceUsd) * rewardRatePercent) /
+          100
+        ).toFixed(8),
+      );
+      game.pendingProfitUsd = Number(
+        Math.min(
+          cycleCap,
+          Number(game.pendingProfitUsd || 0) + rewardUsd,
+        ).toFixed(8),
+      );
       if (game.pendingProfitUsd + 1e-8 >= cycleCap) {
         payoutUsd = Number(cycleCap.toFixed(8));
         const stablecoin = ensureAsset(user, "USDC");
-        stablecoin.amount = Number((Number(stablecoin.amount || 0) + payoutUsd).toFixed(8));
+        stablecoin.amount = Number(
+          (Number(stablecoin.amount || 0) + payoutUsd).toFixed(8),
+        );
         game.pendingProfitUsd = 0;
         refreshBalanceAtMarket(user, await currentMarketPrices());
         addTransaction(user, {

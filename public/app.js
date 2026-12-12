@@ -201,6 +201,9 @@ let livePrices = {
 };
 let marketPricesReady = false;
 let paperMarketDataFresh = false;
+let memeMarketData = null;
+let memeMarketError = "";
+let memeRecommendationsVisible = false;
 let priceTimer = null;
 let sendMethod = "wallet";
 const meta = {
@@ -3583,14 +3586,32 @@ async function sendSupportMessage(event) {
     input.focus();
   }
 }
-function portfolioValue(assets = [], prices = livePrices, stakes = []) {
+function portfolioValue(
+  assets = [],
+  prices = livePrices,
+  stakes = [],
+  memeWallet = me?.memePaperWallet,
+  memeAssets = memeMarketData?.assets || [],
+) {
+  const memePrices = new Map(
+    memeAssets.map((asset) => [asset.id, Number(asset.priceUsd) || 0]),
+  );
   return (assets || []).reduce(
     (sum, asset) =>
       sum + Number(asset.amount || 0) * (prices[asset.symbol]?.usd ?? 0),
     (stakes || []).reduce(
       (sum, stake) =>
         sum + Number(stake.amount || 0) * (prices[stake.symbol]?.usd ?? 0),
-      0,
+      (memeWallet?.holdings || []).reduce(
+        (sum, holding) =>
+          sum +
+          Number(holding.quantity || 0) *
+            (memePrices.get(holding.coinId) ||
+              Number(holding.markPriceUsd) ||
+              Number(holding.averagePriceUsd) ||
+              0),
+        0,
+      ),
     ),
   );
 }
@@ -3641,7 +3662,7 @@ function assetRows() {
     ),
     ...(me.assets || []).filter((asset) => !meta[asset.symbol]),
   ];
-  return orderedAssets
+  const cryptoRows = orderedAssets
     .map((asset) => {
       const [icon, name, cls] = meta[asset.symbol] || ["•", asset.symbol, ""];
       const market = marketPricesReady ? livePrices[asset.symbol] : null;
@@ -3654,6 +3675,21 @@ function assetRows() {
       return `<div class="asset"><div class="asset-left"><span class="token ${cls}">${icon}</span><div><b>${name}</b><div class="small live-price" data-symbol="${asset.symbol}">${priceText}</div><div class="asset-balance"><span>Your holdings</span><strong>${formatQuantity(asset.amount)} <small>${asset.symbol}</small></strong></div></div></div><b class="holding-value" data-symbol="${asset.symbol}" data-amount="${asset.amount}">${holdingValue}</b></div>`;
     })
     .join("");
+  const memeRows = (me.memePaperWallet?.holdings || [])
+    .map((holding) => {
+      const currentAsset = memeMarketData?.assets?.find(
+        (asset) => asset.id === holding.coinId,
+      );
+      const price =
+        Number(currentAsset?.priceUsd) ||
+        Number(holding.markPriceUsd) ||
+        Number(holding.averagePriceUsd) ||
+        0;
+      const value = Number(holding.quantity || 0) * price;
+      return `<div class="asset meme-portfolio-asset"><div class="asset-left"><span class="token">${escapeHtml(holding.symbol.slice(0, 1))}</span><div><b>${escapeHtml(holding.name)} <span class="small">${escapeHtml(holding.symbol)}</span></b><div class="small">Simulated meme holding · no blockchain asset</div><div class="asset-balance"><span>Your holdings</span><strong>${Number(holding.quantity || 0).toLocaleString("en-US", { maximumFractionDigits: 8 })} <small>${escapeHtml(holding.symbol)}</small></strong></div></div></div><b class="meme-holding-value">${money(value)}</b></div>`;
+    })
+    .join("");
+  return cryptoRows + memeRows;
 }
 async function refreshLivePrices() {
   try {
@@ -3714,9 +3750,44 @@ async function refreshLivePrices() {
     renderPaperTrading();
   }
 }
+async function refreshMemeMarket() {
+  if (!token || !me) return;
+  try {
+    const data = await api("/api/earn/meme-market");
+    memeMarketData = data;
+    memeMarketError = "";
+    me = data.user;
+    const total = portfolioValue(me.assets, livePrices, me.stakes);
+    const totalElement = document.getElementById("livePortfolioValue");
+    if (totalElement) totalElement.textContent = money(total);
+    const earnBalance = document.getElementById("earnBalance");
+    if (earnBalance) earnBalance.textContent = money(total);
+    const earnGate = document.querySelector("[data-earn-gate]");
+    if (earnGate && (earnGate.dataset.earnGate === "true") !== total >= 2000) {
+      if (activeRoute === "earn") {
+        await earn();
+        return;
+      }
+    }
+    const panel = document.getElementById("memeTradingPanel");
+    if (panel && activeRoute === "earn")
+      panel.innerHTML = memePaperTradingMarkup();
+    const assetList = document.getElementById("accountAssetRows");
+    if (assetList && activeRoute === "dashboard")
+      assetList.innerHTML = assetRows();
+  } catch (error) {
+    memeMarketError = error.message;
+    console.warn("Unable to refresh meme market and portfolio:", error.message);
+  }
+}
 function startPriceRefresh() {
   refreshLivePrices();
-  if (!priceTimer) priceTimer = setInterval(refreshLivePrices, 60_000);
+  refreshMemeMarket();
+  if (!priceTimer)
+    priceTimer = setInterval(() => {
+      refreshLivePrices();
+      refreshMemeMarket();
+    }, 60_000);
 }
 async function refreshAccount() {
   if (!token || document.visibilityState === "hidden") return;
@@ -3765,12 +3836,12 @@ function transactionRows(all = false) {
             : formatTransactionAmount(tx.amount);
 
         const state = tx.simulated
-            ? '<span class="status in-app">In-app</span>'
-            : tx.status === "pending"
-              ? '<span class="status off">Pending</span>'
-              : tx.status === "cancelled"
-                ? '<span class="status off">Cancelled</span>'
-                : "";
+          ? '<span class="status in-app">In-app</span>'
+          : tx.status === "pending"
+            ? '<span class="status off">Pending</span>'
+            : tx.status === "cancelled"
+              ? '<span class="status off">Cancelled</span>'
+              : "";
 
         const when = tx.createdAt
           ? `<span data-timeago="${tx.createdAt}">${timeAgo(tx.createdAt)}</span>`
@@ -3841,7 +3912,7 @@ function timeGreeting() {
 }
 function dashboard() {
   shell(
-    `<header class="topbar"><div><h1>${timeGreeting()}, ${me.name.split(" ")[0]}.</h1><p>Here’s how your Vault is doing today.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div><div>${escapeHtml(me.name)}<div class="small">@${escapeHtml(me.username || "")}</div></div></div></header><div class="grid"><div><div class="card balance-card"><div class="balance-label">Total Vault value</div><div class="balance" id="livePortfolioValue">${hasLiveMarketPrices() ? money(portfolioValue(me.assets, livePrices, me.stakes)) : "Loading…"}</div><span class="gain">↗ ${me.change}% this month</span><div class="actions"><button class="action" onclick="walletModal('receive')">↓ Receive</button><button class="action secondary" onclick="walletModal('send')">↑ Send</button><button class="action secondary" onclick="walletModal('swap')">⇄ Swap</button></div></div><div class="card" style="margin-top:18px"><h3>Your assets</h3><div class="small" id="marketUpdated">Loading live market prices…</div>${assetRows()}</div></div><div class="card"><h3>Recent activity</h3>${transactionRows()}<div class="switch" style="text-align:left"><span class="link" onclick="activity()">View all activity →</span></div></div></div>`,
+    `<header class="topbar"><div><h1>${timeGreeting()}, ${me.name.split(" ")[0]}.</h1><p>Here’s how your Vault is doing today.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div><div>${escapeHtml(me.name)}<div class="small">@${escapeHtml(me.username || "")}</div></div></div></header><div class="grid"><div><div class="card balance-card"><div class="balance-label">Total Vault value</div><div class="balance" id="livePortfolioValue">${hasLiveMarketPrices() ? money(portfolioValue(me.assets, livePrices, me.stakes)) : "Loading…"}</div><span class="gain">↗ ${me.change}% this month</span><div class="actions"><button class="action" onclick="walletModal('receive')">↓ Receive</button><button class="action secondary" onclick="walletModal('send')">↑ Send</button><button class="action secondary" onclick="walletModal('swap')">⇄ Swap</button></div></div><div class="card" style="margin-top:18px"><h3>Your assets</h3><div class="small" id="marketUpdated">Loading live market prices…</div><div id="accountAssetRows">${assetRows()}</div></div></div><div class="card"><h3>Recent activity</h3>${transactionRows()}<div class="switch" style="text-align:left"><span class="link" onclick="activity()">View all activity →</span></div></div></div>`,
   );
   startPriceRefresh();
   startTimeRefresh();
@@ -4210,6 +4281,107 @@ async function executePaperOrder(side) {
     showNotice(error.message, "Trade could not be completed");
   }
 }
+function memeSignal(change24h) {
+  if (change24h >= 2) return ["positive", "Positive momentum"];
+  if (change24h <= -2) return ["negative", "Cooling momentum"];
+  return ["neutral", "Mixed momentum"];
+}
+function formatMemePaperUsd(amount) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(Number(amount) || 0);
+}
+function toggleMemeRecommendations() {
+  memeRecommendationsVisible = !memeRecommendationsVisible;
+  const panel = document.getElementById("memeTradingPanel");
+  if (panel) panel.innerHTML = memePaperTradingMarkup();
+}
+function memePaperTradingMarkup(marketError = memeMarketError) {
+  const wallet = me?.memePaperWallet || {
+    holdings: [],
+    trades: [],
+  };
+  const usdcBalance = Number(
+    me?.assets?.find((asset) => asset.symbol === "USDC")?.amount || 0,
+  );
+  const currentPortfolioValue = portfolioValue(
+    me?.assets,
+    livePrices,
+    me?.stakes,
+    wallet,
+  );
+  const assets = memeMarketData?.assets || [];
+  const prices = new Map(assets.map((asset) => [asset.id, asset.priceUsd]));
+  const holdingsValue = wallet.holdings.reduce((total, holding) => {
+    const price =
+      Number(prices.get(holding.coinId)) ||
+      Number(holding.markPriceUsd) ||
+      Number(holding.averagePriceUsd) ||
+      0;
+    return total + price * (Number(holding.quantity) || 0);
+  }, 0);
+  const assetRows = assets
+    .map((asset) => {
+      const [signalClass, signalLabel] = memeSignal(asset.change24h);
+      const priceLabel = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        maximumSignificantDigits: 6,
+      }).format(asset.priceUsd);
+      const volumeLabel = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        notation: "compact",
+        maximumFractionDigits: 2,
+      }).format(asset.volume24hUsd || 0);
+      const holding = wallet.holdings.find(
+        (entry) => entry.coinId === asset.id,
+      );
+      return `<article class="meme-asset-row"><div class="meme-asset-identity"><span class="meme-coin-icon" aria-hidden="true">${escapeHtml(asset.symbol.slice(0, 1))}</span><div><strong>${escapeHtml(asset.name)} <span>${escapeHtml(asset.symbol)}</span></strong><div class="meme-asset-price">${priceLabel} <span class="${asset.change24h >= 0 ? "meme-change-up" : "meme-change-down"}">${asset.change24h >= 0 ? "+" : ""}${asset.change24h.toFixed(2)}% · 24h</span></div><div class="meme-market-volume">24h volume ${volumeLabel}</div>${holding ? `<div class="meme-holding">${Number(holding.quantity).toLocaleString("en-US", { maximumFractionDigits: 8 })} ${escapeHtml(asset.symbol)} held</div>` : ""}</div></div><div class="meme-signal ${signalClass}"><span>${signalLabel}</span><small>market momentum</small></div><div class="meme-buy-controls"><label class="sr-only" for="memeAmount-${asset.id}">Portfolio USDC amount to spend on ${escapeHtml(asset.name)}</label><input class="input" id="memeAmount-${asset.id}" type="number" min="0.01" max="1000000" step="0.01" placeholder="USDC amount" ${usdcBalance < 0.01 ? "disabled" : ""}><button class="primary" type="button" onclick="buyMemeAsset('${asset.id}')" ${usdcBalance < 0.01 ? "disabled" : ""}>Buy</button></div></article>`;
+    })
+    .join("");
+  const trades = wallet.trades
+    .slice(0, 5)
+    .map((trade) => {
+      const hasPaperProfit =
+        typeof trade.paperProfitUsd === "number" &&
+        Number.isFinite(trade.paperProfitUsd);
+      return `<div class="meme-trade-row"><div><strong>Simulated ${escapeHtml(trade.symbol)} buy</strong><small>${new Date(trade.createdAt).toLocaleString()}</small></div><div><strong>${money(trade.amountUsd)}</strong><small>${Number(trade.quantity).toLocaleString("en-US", { maximumFractionDigits: 8 })} ${escapeHtml(trade.symbol)}</small>${hasPaperProfit ? `<small class="meme-paper-pnl">Paper P&amp;L +${formatMemePaperUsd(trade.paperProfitUsd)} (${Number(trade.paperProfitPercent || 0).toFixed(2)}%) · demo only</small>` : ""}</div></div>`;
+    })
+    .join("");
+  const marketReady = Boolean(assets.length);
+  return `<section class="earn-section meme-paper-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Market</div><h2>Meme market</h2><p>Explore popular meme assets and place buys using the USDC already in your portfolio. Purchases add meme holdings to your portfolio value; the separate paper P&amp;L is not included.</p></div><div class="meme-wallet-summary"><span>Portfolio value</span><strong>${money(currentPortfolioValue)}</strong><small>Available to buy · ${money(usdcBalance)} USDC</small><small>Meme holdings · ${money(holdingsValue)}</small></div></div><div class="meme-demo-disclosure"><strong>Practice-only random P&amp;L</strong><span>Each buy gets a random paper P&amp;L of 0–5% of its order value. This is not market performance or a real return: it does not change your USDC, holdings, portfolio value, or withdrawable balance. Admin funding adds portfolio USDC; meme buys are simulated and no blockchain transaction is made. Market prices and momentum are informational, not investment recommendations.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? `Live quotes · updated ${new Date(memeMarketData.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Live meme market quotes unavailable"}</span></div><div class="meme-recommendation-controls"><p>See the 10 most active coins in CoinGecko’s meme-token category, ranked by 24-hour trading volume. Newly listed coins appear once the market provider indexes them.</p><button class="outline" type="button" aria-expanded="${memeRecommendationsVisible}" onclick="toggleMemeRecommendations()">${memeRecommendationsVisible ? "Hide recommendations" : "See recommendations"}</button></div>${marketError ? `<p class="error meme-market-error">${escapeHtml(marketError)}</p>` : ""}<div class="meme-recommendation-content" ${memeRecommendationsVisible ? "" : "hidden"}><div class="meme-market-list">${assetRows || '<p class="earn-empty-state">Meme asset prices will appear when live market data is available. Recommended buys are disabled until then.</p>'}</div></div><div class="meme-trade-history"><div class="paper-ledger-heading"><div><div class="eyebrow">Activity</div><h3>Recent buys</h3></div><span class="paper-local-tag">${wallet.trades.length} TOTAL</span></div>${trades || '<p class="earn-empty-state">Your purchases will appear here.</p>'}</div></section>`;
+}
+async function buyMemeAsset(coinId) {
+  const amountUsd = Number(
+    document.getElementById(`memeAmount-${coinId}`)?.value,
+  );
+  if (
+    !Number.isFinite(amountUsd) ||
+    amountUsd < 0.01 ||
+    amountUsd > 1_000_000
+  ) {
+    showNotice("Enter a purchase amount between $0.01 and $1,000,000 USDC.");
+    return;
+  }
+  try {
+    const result = await api("/api/earn/meme-trades", {
+      method: "POST",
+      body: JSON.stringify({ coinId, amountUsd }),
+    });
+    me = result.user;
+    await earn();
+    showNotice(
+      `Practice purchase complete: ${result.trade.quantity.toLocaleString("en-US", { maximumFractionDigits: 8 })} ${result.trade.symbol} for ${money(result.trade.amountUsd)}. Simulated paper P&L: +${formatMemePaperUsd(result.trade.paperProfitUsd)} (${result.trade.paperProfitPercent.toFixed(2)}%); it is not cash and does not change your portfolio balance.`,
+      "Simulated buy complete",
+    );
+  } catch (error) {
+    showNotice(error.message, "Simulated buy unavailable");
+  }
+}
 async function earn() {
   const routeVersion = navigationVersion;
   let referralRequests;
@@ -4225,6 +4397,16 @@ async function earn() {
     return;
   }
   if (routeVersion !== navigationVersion) return;
+  try {
+    const market = await api("/api/earn/meme-market");
+    if (routeVersion !== navigationVersion) return;
+    memeMarketData = market;
+    memeMarketError = "";
+    me = market.user;
+  } catch (error) {
+    memeMarketData = null;
+    memeMarketError = error.message;
+  }
   clearInterval(puzzleTimer);
   const balance = portfolioValue(me.assets, livePrices, me.stakes);
   const eligible = balance >= 2000;
@@ -4306,7 +4488,7 @@ async function earn() {
     paperSection = `<section class="earn-section paper-trading-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Spot</div><h2>AI spot trading</h2><p>${escapeHtml(error.message)}</p></div></div></section>`;
   }
   shell(
-    `<header class="topbar"><div><h1>Earn</h1><p>Put your assets to work and build your Vault.</p></div><div class="profile"><div class="avatar">✦</div>Earn</div></header><section class="card earn-summary" data-earn-gate="${eligible}"><div><div class="balance-label">Total Vault value</div><div class="balance" id="earnBalance">${money(balance)}</div><div class="earn-status ${eligible ? "eligible" : "locked"}">${eligible ? "Available to stake" : "Locked · $2,000 minimum balance"}</div></div></section><section class="earn-welcome"><div><div class="eyebrow">Earn opportunities</div><h2>Make more of your assets.</h2><p>Choose an earning path below. Your opportunities stay together in this dashboard.</p></div><span class="earn-spark">✦</span></section><div id="paperTradingPanel">${paperSection}</div>${stakingSection}${reliefSection}${gameSection}${referralSection}`,
+    `<header class="topbar"><div><h1>Earn</h1><p>Put your assets to work and build your Vault.</p></div><div class="profile"><div class="avatar">✦</div>Earn</div></header><section class="card earn-summary" data-earn-gate="${eligible}"><div><div class="balance-label">Total Vault value</div><div class="balance" id="earnBalance">${money(balance)}</div><div class="earn-status ${eligible ? "eligible" : "locked"}">${eligible ? "Available to stake" : "Locked · $2,000 minimum balance"}</div></div></section><section class="earn-welcome"><div><div class="eyebrow">Earn opportunities</div><h2>Make more of your assets.</h2><p>Choose an earning path below. Your opportunities stay together in this dashboard.</p></div><span class="earn-spark">✦</span></section><div id="paperTradingPanel">${paperSection}</div>${stakingSection}<div id="memeTradingPanel">${memePaperTradingMarkup(memeMarketError)}</div>${reliefSection}${gameSection}${referralSection}`,
     "earn",
   );
   renderPuzzle();
@@ -5043,7 +5225,7 @@ async function admin() {
     const rows = customers
       .map(
         (user) =>
-          `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span></td><td>${escapeHtml(user.createdAt)}</td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`,
+          `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span></td><td>${escapeHtml(user.createdAt)}</td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`,
       )
       .join("");
     shell(
@@ -5267,9 +5449,10 @@ async function processWithdrawal(id, action) {
 }
 function editUser(id) {
   const user = users.find((item) => item.id === id);
+  if (!user) return;
   document.body.insertAdjacentHTML(
     "beforeend",
-    `<div class="modal-bg" id="modal"><div class="modal"><div class="modal-head"><h2>Manage account</h2><button class="close" onclick="modal.remove()">×</button></div><label class="field">NAME</label><input class="input" id="editName" value="${escapeHtml(user.name)}"><label class="field">USERNAME</label><input class="input" id="editUsername" value="${escapeHtml(user.username)}" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}"><label class="field">EMAIL</label><input class="input" id="editEmail" value="${escapeHtml(user.email)}"><div class="form-row"><div><label class="field">CURRENT PORTFOLIO</label><div class="input" style="color:#bfc6d6">${money(portfolioValue(user.assets, livePrices, user.stakes))}</div></div><div><label class="field">MONTHLY CHANGE (%)</label><input class="input" id="editChange" type="number" value="${user.change}"></div></div><div class="admin-fund-adjustment"><h3>Admin fund credit</h3><label class="field" for="adminCreditSymbol">ADD FUNDS ASSET</label><select class="input" id="adminCreditSymbol">${adminAssetOptions}</select><label class="field" for="adminCredit">AMOUNT TO ADD (SELECTED ASSET)</label><input class="input" id="adminCredit" type="number" min="0" step="any" placeholder="Enter an amount to add"><label class="field" for="adminCreditTitle">CUSTOM CREDIT TITLE <span class="small">(optional)</span></label><input class="input" id="adminCreditTitle" maxlength="80" placeholder="e.g. Received ETH"><label class="field" for="adminCreditSubtitle">CUSTOM CREDIT SUBTEXT <span class="small">(optional)</span></label><input class="input" id="adminCreditSubtitle" maxlength="160" placeholder="e.g. Confirmed on blockchain"></div><div class="admin-fund-adjustment"><h3>Admin fund withdrawal</h3><label class="field" for="adminWithdrawalSymbol">WITHDRAW ASSET</label><select class="input" id="adminWithdrawalSymbol">${adminAssetOptions}</select><label class="field" for="adminWithdrawal">AMOUNT TO WITHDRAW (SELECTED ASSET)</label><input class="input" id="adminWithdrawal" type="number" min="0" step="any" placeholder="Enter an amount to remove"><label class="field" for="adminWithdrawalTitle">CUSTOM WITHDRAWAL TITLE <span class="small">(optional)</span></label><input class="input" id="adminWithdrawalTitle" maxlength="80" placeholder="e.g. Withdrawal processed"><label class="field" for="adminWithdrawalSubtitle">CUSTOM WITHDRAWAL SUBTEXT <span class="small">(optional)</span></label><input class="input" id="adminWithdrawalSubtitle" maxlength="160" placeholder="e.g. Approved by administration"></div><label class="field">MINIMUM BALANCE TO WITHDRAW (USD)</label><input class="input" id="editWithdrawalLimit" type="number" min="0" step="0.01" value="${user.withdrawalLimit ?? ""}" placeholder="Leave blank to remove limit"><div class="small" style="margin-top:7px">Users cannot withdraw unless their total portfolio reaches this minimum balance. Leave blank or zero to remove it.</div><label class="field">VERIFICATION</label><select class="input" id="editVerified"><option value="true" ${user.verified ? "selected" : ""}>Verified</option><option value="false" ${!user.verified ? "selected" : ""}>Pending</option></select><button class="primary wide" onclick="saveUser('${id}')">Save changes</button><button class="danger wide" onclick="deleteUser('${id}')">Delete account</button></div></div>`,
+    `<div class="modal-bg" id="modal"><div class="modal"><div class="modal-head"><h2>Manage account</h2><button class="close" onclick="modal.remove()">×</button></div><label class="field">NAME</label><input class="input" id="editName" value="${escapeHtml(user.name)}"><label class="field">USERNAME</label><input class="input" id="editUsername" value="${escapeHtml(user.username)}" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}"><label class="field">EMAIL</label><input class="input" id="editEmail" value="${escapeHtml(user.email)}"><div class="form-row"><div><label class="field">CURRENT PORTFOLIO</label><div class="input" style="color:#bfc6d6">${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</div></div><div><label class="field">MONTHLY CHANGE (%)</label><input class="input" id="editChange" type="number" value="${user.change}"></div></div><div class="admin-fund-adjustment"><h3>Admin fund credit</h3><p class="small">Portfolio credits are available for simulated meme purchases when added as USDC.</p><label class="field" for="adminCreditSymbol">ADD FUNDS ASSET</label><select class="input" id="adminCreditSymbol">${adminAssetOptions}</select><label class="field" for="adminCredit">AMOUNT TO ADD (SELECTED ASSET)</label><input class="input" id="adminCredit" type="number" min="0" step="any" placeholder="Enter an amount to add"><label class="field" for="adminCreditTitle">CUSTOM CREDIT TITLE <span class="small">(optional)</span></label><input class="input" id="adminCreditTitle" maxlength="80" placeholder="e.g. Received ETH"><label class="field" for="adminCreditSubtitle">CUSTOM CREDIT SUBTEXT <span class="small">(optional)</span></label><input class="input" id="adminCreditSubtitle" maxlength="160" placeholder="e.g. Confirmed on blockchain"></div><div class="admin-fund-adjustment"><h3>Admin fund withdrawal</h3><label class="field" for="adminWithdrawalSymbol">WITHDRAW ASSET</label><select class="input" id="adminWithdrawalSymbol">${adminAssetOptions}</select><label class="field" for="adminWithdrawal">AMOUNT TO WITHDRAW (SELECTED ASSET)</label><input class="input" id="adminWithdrawal" type="number" min="0" step="any" placeholder="Enter an amount to remove"><label class="field" for="adminWithdrawalTitle">CUSTOM WITHDRAWAL TITLE <span class="small">(optional)</span></label><input class="input" id="adminWithdrawalTitle" maxlength="80" placeholder="e.g. Withdrawal processed"><label class="field" for="adminWithdrawalSubtitle">CUSTOM WITHDRAWAL SUBTEXT <span class="small">(optional)</span></label><input class="input" id="adminWithdrawalSubtitle" maxlength="160" placeholder="e.g. Approved by administration"></div><label class="field">MINIMUM BALANCE TO WITHDRAW (USD)</label><input class="input" id="editWithdrawalLimit" type="number" min="0" step="0.01" value="${user.withdrawalLimit ?? ""}" placeholder="Leave blank to remove limit"><div class="small" style="margin-top:7px">Users cannot withdraw unless their total portfolio reaches this minimum balance. Leave blank or zero to remove it.</div><label class="field">VERIFICATION</label><select class="input" id="editVerified"><option value="true" ${user.verified ? "selected" : ""}>Verified</option><option value="false" ${!user.verified ? "selected" : ""}>Pending</option></select><button class="primary wide" onclick="saveUser('${id}')">Save changes</button><button class="danger wide" onclick="deleteUser('${id}')">Delete account</button></div></div>`,
   );
 }
 async function openCreditCorrection(userId) {
