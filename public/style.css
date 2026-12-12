@@ -2598,3 +2598,59 @@ nav {
   }
   .app-shell:not(.support-app-shell) { min-height: 100dvh; }
 }
+
+/* Transaction rows keep the description and value in stable columns. */
+.tx {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(84px, 38%);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  border-bottom: 1px solid #22293a;
+}
+.tx-left,
+.tx-left > div {
+  min-width: 0;
+}
+.tx-left {
+  align-items: flex-start;
+}
+.tx-left b,
+.tx-left .small {
+  overflow-wrap: anywhere;
+}
+.tx-left .small {
+  line-height: 1.45;
+}
+.tx .amount {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+  line-height: 1.4;
+}
+.tx .amount .small {
+  overflow-wrap: anywhere;
+}
+.tx .amount .status {
+  display: inline-block;
+  margin-top: 6px;
+}
+@media (max-width: 520px) {
+  .tx {
+    grid-template-columns: minmax(0, 1fr) minmax(76px, 38%);
+    gap: 8px;
+    padding: 12px 0;
+  }
+  .tx-left {
+    gap: 8px;
+  }
+  .tx .amount {
+    font-size: 12px;
+  }
+  .tx .amount .small,
+  .tx-left .small {
+    font-size: 10px;
+  }
+}

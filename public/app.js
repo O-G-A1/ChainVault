@@ -3853,16 +3853,10 @@ function transactionRows(all = false) {
           tx.status === "pending" && tx.asset && livePrices[tx.asset]
             ? money(Math.abs(amountValue) * livePrices[tx.asset].usd)
             : tx.value;
-        const displayAmount = tx.projectOnly
-          ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
-          : tx.demoReward
-          ? formatRewardAmount(tx.amount)
-          : tx.simulated
-            ? `${tx.amount.startsWith("-") ? "-" : tx.amount.startsWith("+") ? "+" : ""}${formatAssetAmount(Math.abs(amountValue))}`
-            : formatTransactionAmount(tx.amount);
+        const displayAmount = formatHistoryAmount(tx.amount);
 
             const state = tx.projectOnly
-          ? '<span class="status in-app">Project</span>'
+          ? '<span class="status in-app">In-app</span>'
           : tx.simulated
                 ? '<span class="status in-app">In-app</span>'
                 : tx.status === "pending"
@@ -3891,6 +3885,17 @@ function transactionRows(all = false) {
       .join("") ||
     '<p class="small">No activity yet. Add funds to begin building your Vault.</p>'
   );
+}
+function formatHistoryAmount(value) {
+  const raw = String(value ?? "0").trim();
+  const amount = Number(raw.replace(/[^0-9.-]/g, ""));
+  if (!Number.isFinite(amount)) return raw;
+  const formatted = Math.abs(amount).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const sign = amount < 0 ? "-" : raw.startsWith("+") && amount > 0 ? "+" : "";
+  return `${sign}${formatted}`;
 }
 function timeAgo(iso) {
   if (!iso) return "";
