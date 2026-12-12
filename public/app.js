@@ -3036,7 +3036,7 @@ let activeRoute = "landing";
 let activeAuthMode = null;
 let pendingNavTransition = null;
 let navigationVersion = 0;
-let earnSectionObserver = null;
+let earnSectionFocusHandler = null;
 function beginNavTransition(tab, button) {
   const transition = { tab };
   pendingNavTransition = transition;
@@ -3056,35 +3056,41 @@ async function finishNavTransition(tab) {
   button?.removeAttribute("aria-busy");
   button?.classList.add("nav-loaded");
 }
-function observeEarnSectionFocus() {
-  earnSectionObserver?.disconnect();
-  earnSectionObserver = null;
+function trackEarnSectionFocus() {
+  if (earnSectionFocusHandler) {
+    window.removeEventListener("scroll", earnSectionFocusHandler);
+    window.removeEventListener("resize", earnSectionFocusHandler);
+    earnSectionFocusHandler = null;
+  }
   const sections = [...document.querySelectorAll(".content .earn-section")];
-  if (!sections.length || !("IntersectionObserver" in window)) return;
+  if (!sections.length) return;
 
-  const focusedSections = new Set();
   const updateFocus = () => {
-    const viewportCenter = window.innerHeight / 2;
-    const focused = [...focusedSections].sort((a, b) => {
-      const aCenter = a.getBoundingClientRect().top + a.getBoundingClientRect().height / 2;
-      const bCenter = b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2;
-      return Math.abs(aCenter - viewportCenter) - Math.abs(bCenter - viewportCenter);
-    })[0];
+    const focusLine = window.innerHeight * 0.42;
+    let focused = null;
+    let closestDistance = Infinity;
+    sections.forEach((section) => {
+      const bounds = section.getBoundingClientRect();
+      const distance =
+        focusLine < bounds.top
+          ? bounds.top - focusLine
+          : focusLine > bounds.bottom
+            ? focusLine - bounds.bottom
+            : 0;
+      if (distance < closestDistance) {
+        focused = section;
+        closestDistance = distance;
+      }
+    });
+    if (closestDistance > window.innerHeight * 0.42) focused = null;
     sections.forEach((section) =>
       section.classList.toggle("is-scroll-active", section === focused),
     );
   };
-  earnSectionObserver = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) focusedSections.add(entry.target);
-        else focusedSections.delete(entry.target);
-      });
-      updateFocus();
-    },
-    { rootMargin: "-40% 0px -40% 0px", threshold: 0 },
-  );
-  sections.forEach((section) => earnSectionObserver.observe(section));
+  earnSectionFocusHandler = () => window.requestAnimationFrame(updateFocus);
+  window.addEventListener("scroll", earnSectionFocusHandler, { passive: true });
+  window.addEventListener("resize", earnSectionFocusHandler, { passive: true });
+  updateFocus();
 }
 function showRouteLoading(route) {
   const titles = { earn: "Earn", support: "Support", admin: "Admin console" };
@@ -3401,8 +3407,12 @@ function shell(body, tab = "dashboard") {
   activeRoute = tab;
   activeAuthMode = null;
   if (tab !== "earn") {
-    earnSectionObserver?.disconnect();
-    earnSectionObserver = null;
+    if (earnSectionFocusHandler) {
+      window.removeEventListener("scroll", earnSectionFocusHandler);
+      window.removeEventListener("resize", earnSectionFocusHandler);
+      earnSectionFocusHandler = null;
+    }
+    puzzlePanelOpen = false;
   }
   startAccountRefresh();
   applyLanguageDocument();
@@ -4511,6 +4521,7 @@ async function withdrawMemeCredits(button) {
   }
 }
 async function earn() {
+  if (activeRoute !== "earn") puzzlePanelOpen = false;
   const routeVersion = navigationVersion;
   let referralRequests;
   let reliefRequest;
@@ -4604,7 +4615,7 @@ async function earn() {
     activeRound && puzzleState.started
       ? `<button class="outline quit-puzzle-button" id="puzzleQuitButton" onclick="quitPuzzleRound()">Quit round</button>`
       : `<button class="outline" id="puzzleStartButton" onclick="startPuzzle()">${activeRound ? "Resume round" : challenge?.completed ? "Start next level" : challenge?.abandoned ? "Start new round" : "Start puzzle"}</button>`;
-  const gameSection = `<section class="earn-section game-section"><div class="earn-section-heading"><div><div class="eyebrow">Puzzle rewards</div><h2>Crypto match</h2><p>Complete level 1 to unlock a 16-pair puzzle. Later levels add pairs until the 50-pair cap.</p></div><div class="game-level-badge">Level ${game.level || 1} <small>/ ${game.maxLevel || 50}</small></div></div><div class="game-profit-card card"><div class="game-profit-head"><div><span class="eyebrow">Game profit balance</span><h3>${money(pendingProfit)}</h3></div><span class="small">${threshold > 0 ? `of ${money(threshold)}` : "5% payout target"}</span></div><div class="progress-track" role="progressbar" aria-label="Progress to game reward transfer" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.toFixed(0)}"><span style="width:${progress.toFixed(2)}%"></span></div><p class="game-profit-copy">${payoutCopy}</p></div><div class="earn-grid"><article class="card earn-task puzzle-card"><div class="offer-heading"><div class="task-icon task-icon-green">⌘</div><span class="puzzle-label">LEVEL ${challenge?.level || game.level || 1} · ${pairs} PAIRS</span></div><div class="task-tag">ONCHAIN PUZZLE</div><h3>Match the crypto tiles</h3><p>Each round starts at 0.05% of your balance. Faster rounds with fewer moves earn a higher rate; slower rounds and extra moves reduce it. Higher levels increase the base rate. Game profits transfer when they reach 5% of your starting balance.</p><div class="puzzle-scoreline"><span id="puzzleProgress">${challenge?.completed ? pairs : challenge?.matchedIndices?.length / 2 || 0} of ${pairs} pairs · ${challenge?.moves || 0} moves</span><span id="puzzleClock">${puzzleClockLabel()}</span></div><div class="puzzle-board" id="puzzleBoard" aria-label="Crypto matching puzzle"></div><div class="puzzle-foot"><span class="small" id="puzzleResult">${lastRoundCopy}</span>${puzzleAction}</div></article></div></section>`;
+  const gameSection = `<section class="earn-section game-section"><div class="earn-section-heading"><div><div class="eyebrow">Puzzle rewards</div><h2>Crypto match</h2><p>Complete level 1 to unlock a 16-pair puzzle. Later levels add pairs until the 50-pair cap.</p></div><div class="game-level-badge">Level ${game.level || 1} <small>/ ${game.maxLevel || 50}</small></div></div><div class="game-profit-card card"><div class="game-profit-head"><div><span class="eyebrow">Game profit balance</span><h3>${money(pendingProfit)}</h3></div><span class="small">${threshold > 0 ? `of ${money(threshold)}` : "5% payout target"}</span></div><div class="progress-track" role="progressbar" aria-label="Progress to game reward transfer" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.toFixed(0)}"><span style="width:${progress.toFixed(2)}%"></span></div><p class="game-profit-copy">${payoutCopy}</p></div><div class="puzzle-launcher card"><div class="puzzle-launcher-copy"><div class="task-icon task-icon-green" aria-hidden="true">⌘</div><div><strong>Ready for a round?</strong><p>Open the puzzle when you’re ready to match the tiles and earn rewards.</p></div></div><button class="primary" id="puzzlePanelToggle" type="button" aria-controls="puzzlePanel" aria-expanded="${puzzlePanelOpen}" onclick="togglePuzzlePanel(this)">${puzzlePanelOpen ? "Close Puzzle" : "Open Puzzle"}</button></div><div class="earn-grid puzzle-panel" id="puzzlePanel" ${puzzlePanelOpen ? "" : "hidden"}><article class="card earn-task puzzle-card"><div class="offer-heading"><div class="task-icon task-icon-green">⌘</div><span class="puzzle-label">LEVEL ${challenge?.level || game.level || 1} · ${pairs} PAIRS</span></div><div class="task-tag">ONCHAIN PUZZLE</div><h3>Match the crypto tiles</h3><p>Each round starts at 0.05% of your balance. Faster rounds with fewer moves earn a higher rate; slower rounds and extra moves reduce it. Higher levels increase the base rate. Game profits transfer when they reach 5% of your starting balance.</p><div class="puzzle-scoreline"><span id="puzzleProgress">${challenge?.completed ? pairs : challenge?.matchedIndices?.length / 2 || 0} of ${pairs} pairs · ${challenge?.moves || 0} moves</span><span id="puzzleClock">${puzzleClockLabel()}</span></div><div class="puzzle-board" id="puzzleBoard" aria-label="Crypto matching puzzle"></div><div class="puzzle-foot"><span class="small" id="puzzleResult">${lastRoundCopy}</span>${puzzleAction}</div></article></div></section>`;
   const referralSection = `<section class="earn-section"><div class="earn-section-heading"><div><div class="eyebrow">Optional referral</div><h2>Refer a friend</h2><p>Submit the email linked to their account. After admin approval, you receive $18 and they receive $9.</p></div></div><div class="card" style="padding:22px"><form onsubmit="submitReferral(event)" style="display:flex;gap:12px;flex-wrap:wrap"><label class="sr-only" for="referralEmail">Referred user's email</label><input class="input" style="flex:1;min-width:220px" id="referralEmail" type="email" autocomplete="email" placeholder="friend@example.com" required><button class="primary" type="submit">Submit referral</button></form><div id="referralNotice" class="small" style="margin-top:12px" aria-live="polite"></div><div style="margin-top:14px">${referralRequests.length ? referralRequests.map((request) => `<div class="tx"><div><b>${escapeHtml(request.referredEmail)}</b><div class="small">${new Date(request.createdAt).toLocaleDateString()}</div></div><span class="status ${request.status === "pending" ? "off" : ""}">${escapeHtml(request.status)}</span></div>`).join("") : '<p class="small">No referrals submitted yet.</p>'}</div></div></section>`;
   const reliefStatus = reliefRequest
     ? `<div class="tx"><div><b>Application ${reliefRequest.status === "rejected" ? "reviewed" : "submitted"}</b><div class="small">${new Date(reliefRequest.createdAt).toLocaleDateString()}${reliefRequest.bonusAmount ? ` · Bonus ${money(reliefRequest.bonusAmount)}` : ""}</div></div><span class="status ${reliefRequest.status === "pending" ? "off" : ""}">${escapeHtml(reliefRequest.status)}</span></div>${reliefRequest.status === "rejected" ? '<div class="crypto-relief-retry"><p class="small">You can update your answers and submit a new application for review.</p><button class="primary" type="button" onclick="openCryptoReliefForm(true, this)">Try again</button></div>' : ""}`
@@ -4621,7 +4632,7 @@ async function earn() {
     `<header class="topbar"><div><h1>Earn</h1><p>Put your assets to work and build your Vault.</p></div><div class="profile"><div class="avatar">✦</div>Earn</div></header><section class="card earn-summary" data-earn-gate="${eligible}"><div><div class="balance-label">Total Vault value</div><div class="balance" id="earnBalance">${money(balance)}</div><div class="earn-status ${eligible ? "eligible" : "locked"}">${eligible ? "Available to stake" : "Locked · $2,000 minimum balance"}</div></div></section><section class="earn-welcome"><div><div class="eyebrow">Earn opportunities</div><h2>Make more of your assets.</h2><p>Choose an earning path below. Your opportunities stay together in this dashboard.</p></div><span class="earn-spark">✦</span></section><div id="paperTradingPanel">${paperSection}</div>${stakingSection}<div id="memeTradingPanel">${memePaperTradingMarkup(memeMarketError)}</div>${reliefSection}${gameSection}${referralSection}`,
     "earn",
   );
-  observeEarnSectionFocus();
+  trackEarnSectionFocus();
   renderPuzzle();
   if (puzzleState.started) startPuzzleClock();
   startPriceRefresh();
@@ -4819,6 +4830,7 @@ async function unstake(stakeId, button) {
   }
 }
 let puzzleTimer = null;
+let puzzlePanelOpen = false;
 let puzzleState = {
   deck: [],
   open: [],
@@ -4828,6 +4840,14 @@ let puzzleState = {
   busy: false,
   started: false,
 };
+function togglePuzzlePanel(button) {
+  const panel = document.getElementById("puzzlePanel");
+  if (!panel || !button) return;
+  puzzlePanelOpen = panel.hidden;
+  panel.hidden = !puzzlePanelOpen;
+  button.setAttribute("aria-expanded", String(puzzlePanelOpen));
+  button.textContent = puzzlePanelOpen ? "Close Puzzle" : "Open Puzzle";
+}
 async function startPuzzle() {
   const button = document.getElementById("puzzleStartButton");
   const idleLabel =
