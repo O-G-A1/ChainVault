@@ -3691,7 +3691,7 @@ function assetRows() {
       const holdingValue = Number.isFinite(market?.usd)
         ? money(asset.amount * market.usd)
         : "—";
-      return `<div class="asset"><div class="asset-left"><span class="token ${cls}">${icon}</span><div><b>${name}</b><div class="small live-price" data-symbol="${asset.symbol}">${priceText}</div><div class="asset-balance"><span>Your holdings</span><strong>${formatQuantity(asset.amount)} <small>${asset.symbol}</small></strong></div></div></div><b class="holding-value" data-symbol="${asset.symbol}" data-amount="${asset.amount}">${holdingValue}</b></div>`;
+      return `<div class="asset"><div class="asset-left"><span class="token ${cls}">${icon}</span><div><b class="asset-name">${name}</b><div class="small live-price" data-symbol="${asset.symbol}">${priceText}</div><div class="asset-balance"><span>Your holdings</span><strong>${formatQuantity(asset.amount)} <small>${asset.symbol}</small></strong></div></div></div><b class="holding-value" data-symbol="${asset.symbol}" data-amount="${asset.amount}">${holdingValue}</b></div>`;
     })
     .join("");
   return cryptoRows;

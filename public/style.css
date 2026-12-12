@@ -561,6 +561,9 @@ nav {
   color: #b2b9ca;
 }
 .balance {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font: 600 39px "Space Grotesk";
   margin: 16px 0 8px;
 }
@@ -584,6 +587,7 @@ nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-width: 0;
   padding: 13px 0;
   border-bottom: 1px solid #22293a;
 }
@@ -596,6 +600,26 @@ nav {
   display: flex;
   align-items: center;
   gap: 11px;
+}
+.asset-left {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.asset-left > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.asset-name {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.holding-value {
+  min-width: 0;
+  max-width: 42%;
+  overflow-wrap: anywhere;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .tx-left > .token {
   box-sizing: border-box;
@@ -642,7 +666,10 @@ nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
   margin-top: 9px;
   padding: 9px 11px;
   border: 1px solid #4a426d;
@@ -652,6 +679,7 @@ nav {
   box-shadow: inset 0 1px 0 #ffffff08;
 }
 .asset-balance > span {
+  min-width: 0;
   color: #bcb0ff;
   font-size: 10px;
   font-weight: 700;
@@ -660,9 +688,11 @@ nav {
 }
 .asset-balance strong {
   color: var(--text);
-  min-width: 9ch;
+  min-width: 0;
+  max-width: 100%;
   text-align: right;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font: 600 13px "Space Grotesk";
   font-variant-numeric: tabular-nums;
 }
@@ -1614,7 +1644,9 @@ nav {
     border-radius: 14px;
   }
   .balance {
-    font-size: 32px;
+    max-width: 100%;
+    font-size: clamp(20px, 8vw, 32px);
+    line-height: 1.15;
   }
   .actions {
     display: flex;
@@ -1635,9 +1667,9 @@ nav {
   .asset {
     gap: 9px;
   }
-  .asset > b {
+  .asset > .holding-value {
     font-size: 13px;
-    white-space: nowrap;
+    white-space: normal;
   }
   .tx {
     gap: 8px;
@@ -2280,6 +2312,42 @@ nav {
   .meme-asset-row { grid-template-columns: minmax(0, 1fr); }
   .meme-signal { display: flex; align-items: baseline; gap: 7px; }
   .meme-buy-controls { grid-column: auto; }
+}
+
+@media (max-width: 520px) {
+  .asset {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 35%);
+    align-items: start;
+    gap: 9px;
+  }
+  .asset-left {
+    width: 100%;
+  }
+  .asset-balance {
+    gap: 6px 10px;
+  }
+  .asset-balance strong {
+    text-align: right;
+  }
+}
+@media (max-width: 360px) {
+  .asset {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+  .asset > .holding-value {
+    justify-self: end;
+    max-width: 100%;
+  }
+  .asset-balance {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .asset-balance strong {
+    text-align: left;
+  }
 }
 
 .menu button { position: relative; }
