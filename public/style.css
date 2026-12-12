@@ -12,6 +12,12 @@
 * {
   box-sizing: border-box;
 }
+html,
+body {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 body {
   margin: 0;
   background: var(--bg);
@@ -535,6 +541,9 @@ nav {
   grid-template-columns: 1.4fr 0.9fr;
   gap: 18px;
 }
+.grid > * {
+  min-width: 0;
+}
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -897,6 +906,82 @@ nav {
 @keyframes loading-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* Keep activity rows readable inside the available card width. */
+.tx {
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #22293a;
+}
+.tx-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: flex-start;
+}
+.tx-left > div {
+  min-width: 0;
+}
+.tx-left b,
+.tx-left .small {
+  overflow-wrap: anywhere;
+}
+.tx-left .small {
+  line-height: 1.45;
+}
+.tx .amount {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
+.tx .amount .small {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .content {
+    min-width: 0;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+  .card {
+    min-width: 0;
+  }
+  .tx {
+    gap: 8px;
+    padding: 12px 0;
+  }
+  .tx-left {
+    gap: 8px;
+  }
+  .tx-left > .token {
+    flex-basis: 30px;
+    width: 30px;
+    height: 30px;
+  }
+  .tx .amount {
+    max-width: 42%;
+    font-size: 12px;
+  }
+  .tx .amount .small,
+  .tx-left .small {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .tx {
+    flex-wrap: wrap;
+  }
+  .tx-left {
+    flex-basis: 100%;
+  }
+  .tx .amount {
+    max-width: 100%;
+    margin-left: auto;
   }
 }
 @keyframes button-loading-spin {
@@ -1607,15 +1692,20 @@ nav {
     font-size: 32px;
   }
   .actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .balance-card .actions {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
-  .action,
-  .action.secondary {
+  .balance-card .actions .action,
+  .balance-card .actions .action.secondary {
+    min-width: 0;
     padding: 11px 4px;
     font-size: 12px;
-    white-space: nowrap;
+    white-space: normal;
   }
   .asset {
     gap: 9px;
@@ -2582,4 +2672,23 @@ nav {
     padding: 22px 18px calc(88px + env(safe-area-inset-bottom, 0px));
   }
   .app-shell:not(.support-app-shell) { min-height: 100dvh; }
+}
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 800px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .tx {
+    flex-wrap: wrap;
+  }
+  .tx > .actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
 }
