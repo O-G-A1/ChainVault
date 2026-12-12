@@ -3862,7 +3862,7 @@ function transactionRows(all = false) {
             : formatTransactionAmount(tx.amount);
 
             const state = tx.projectOnly
-          ? '<span class="status in-app">In-app</span>'
+          ? '<span class="status in-app">Project</span>'
           : tx.simulated
                 ? '<span class="status in-app">In-app</span>'
                 : tx.status === "pending"

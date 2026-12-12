@@ -909,81 +909,6 @@ nav {
   }
 }
 
-/* Keep activity rows readable inside the available card width. */
-.tx {
-  min-width: 0;
-  align-items: center;
-  gap: 12px;
-  border-bottom: 1px solid #22293a;
-}
-.tx-left {
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: flex-start;
-}
-.tx-left > div {
-  min-width: 0;
-}
-.tx-left b,
-.tx-left .small {
-  overflow-wrap: anywhere;
-}
-.tx-left .small {
-  line-height: 1.45;
-}
-.tx .amount {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 45%;
-  overflow-wrap: anywhere;
-}
-.tx .amount .small {
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 520px) {
-  .content {
-    min-width: 0;
-    padding-right: 12px;
-    padding-left: 12px;
-  }
-  .card {
-    min-width: 0;
-  }
-  .tx {
-    gap: 8px;
-    padding: 12px 0;
-  }
-  .tx-left {
-    gap: 8px;
-  }
-  .tx-left > .token {
-    flex-basis: 30px;
-    width: 30px;
-    height: 30px;
-  }
-  .tx .amount {
-    max-width: 42%;
-    font-size: 12px;
-  }
-  .tx .amount .small,
-  .tx-left .small {
-    font-size: 10px;
-  }
-}
-
-@media (max-width: 360px) {
-  .tx {
-    flex-wrap: wrap;
-  }
-  .tx-left {
-    flex-basis: 100%;
-  }
-  .tx .amount {
-    max-width: 100%;
-    margin-left: auto;
-  }
-}
 @keyframes button-loading-spin {
   to {
     transform: translate(-50%, -50%) rotate(360deg);
@@ -2672,23 +2597,4 @@ nav {
     padding: 22px 18px calc(88px + env(safe-area-inset-bottom, 0px));
   }
   .app-shell:not(.support-app-shell) { min-height: 100dvh; }
-}
-@media (max-width: 900px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 800px) {
-  input,
-  select,
-  textarea {
-    font-size: 16px;
-  }
-  .tx {
-    flex-wrap: wrap;
-  }
-  .tx > .actions {
-    flex: 1 1 100%;
-    justify-content: flex-end;
-  }
 }
