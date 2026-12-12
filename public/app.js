@@ -3694,26 +3694,7 @@ function assetRows() {
       return `<div class="asset"><div class="asset-left"><span class="token ${cls}">${icon}</span><div><b>${name}</b><div class="small live-price" data-symbol="${asset.symbol}">${priceText}</div><div class="asset-balance"><span>Your holdings</span><strong>${formatQuantity(asset.amount)} <small>${asset.symbol}</small></strong></div></div></div><b class="holding-value" data-symbol="${asset.symbol}" data-amount="${asset.amount}">${holdingValue}</b></div>`;
     })
     .join("");
-  const memeRows = (me.memePaperWallet?.holdings || [])
-    .map((holding) => {
-      const currentAsset = memeMarketData?.assets?.find(
-        (asset) => asset.id === holding.coinId,
-      );
-      const price =
-        Number(currentAsset?.priceUsd) ||
-        Number(holding.markPriceUsd) ||
-        Number(holding.averagePriceUsd) ||
-        0;
-      const value = Number(holding.quantity || 0) * price;
-      return `<div class="asset meme-portfolio-asset"><div class="asset-left"><span class="token">${escapeHtml(holding.symbol.slice(0, 1))}</span><div><b>${escapeHtml(holding.name)} <span class="small">${escapeHtml(holding.symbol)}</span></b><div class="small">Project holding · virtual asset, not on-chain</div><div class="asset-balance"><span>Your holdings</span><strong>${Number(holding.quantity || 0).toLocaleString("en-US", { maximumFractionDigits: 8 })} <small>${escapeHtml(holding.symbol)}</small></strong></div></div></div><b class="meme-holding-value">${money(value)}</b></div>`;
-    })
-    .join("");
-  const projectBalance = projectMemeBalance(me.memePaperWallet);
-  const projectFundsRow =
-    projectBalance > 0
-      ? `<div class="asset project-funds-asset"><div class="asset-left"><span class="token">$</span><div><b>Project funds</b><div class="small">Meme buys only · not withdrawable</div><div class="asset-balance"><span>Available project balance</span><strong>${money(projectBalance)} <small>USD</small></strong></div></div></div><b class="meme-holding-value">${money(projectBalance)}</b></div>`
-      : "";
-  return cryptoRows + memeRows + projectFundsRow;
+  return cryptoRows;
 }
 async function refreshLivePrices() {
   try {
