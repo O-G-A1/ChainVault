@@ -1970,9 +1970,12 @@ nav {
 }
 @media (prefers-reduced-motion: reduce) {
   .puzzle-tile, .puzzle-foot #puzzleStartButton, .puzzle-foot .quit-puzzle-button { transition: none; }
+  .earn-section { transition: none; }
 }
 
 .earn-section {
+  --earn-section-border-active: #a99dff;
+  --earn-section-glow: rgba(141, 121, 255, 0.2);
   display: grid;
   gap: 18px;
   position: relative;
@@ -1982,6 +1985,14 @@ nav {
   border-radius: 18px;
   background: linear-gradient(145deg, #151b28 0%, #111620 100%);
   box-shadow: 0 14px 34px rgba(4, 8, 16, .18), inset 0 1px 0 rgba(255, 255, 255, .025);
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+.earn-section.is-scroll-active {
+  border-color: var(--earn-section-border-active);
+  box-shadow:
+    0 0 0 1px var(--earn-section-glow),
+    0 0 24px var(--earn-section-glow),
+    inset 0 1px 0 rgba(255, 255, 255, .035);
 }
 .earn-section + .earn-section { margin-top: 20px; }
 .earn-section-heading {
@@ -2040,6 +2051,8 @@ nav {
 .paper-trading-section .earn-section-heading p { max-width: 70ch; }
 .paper-trading-section .earn-section-value strong { color: #b6aaff; }
 .meme-paper-section {
+  --earn-section-border-active: #79d8a0;
+  --earn-section-glow: rgba(88, 189, 137, 0.2);
   margin-block: 20px;
   border-color: #3e594d;
   background:

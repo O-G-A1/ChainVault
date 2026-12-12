@@ -3036,6 +3036,7 @@ let activeRoute = "landing";
 let activeAuthMode = null;
 let pendingNavTransition = null;
 let navigationVersion = 0;
+let earnSectionObserver = null;
 function beginNavTransition(tab, button) {
   const transition = { tab };
   pendingNavTransition = transition;
@@ -3054,6 +3055,36 @@ async function finishNavTransition(tab) {
   button?.classList.remove("nav-loading");
   button?.removeAttribute("aria-busy");
   button?.classList.add("nav-loaded");
+}
+function observeEarnSectionFocus() {
+  earnSectionObserver?.disconnect();
+  earnSectionObserver = null;
+  const sections = [...document.querySelectorAll(".content .earn-section")];
+  if (!sections.length || !("IntersectionObserver" in window)) return;
+
+  const focusedSections = new Set();
+  const updateFocus = () => {
+    const viewportCenter = window.innerHeight / 2;
+    const focused = [...focusedSections].sort((a, b) => {
+      const aCenter = a.getBoundingClientRect().top + a.getBoundingClientRect().height / 2;
+      const bCenter = b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2;
+      return Math.abs(aCenter - viewportCenter) - Math.abs(bCenter - viewportCenter);
+    })[0];
+    sections.forEach((section) =>
+      section.classList.toggle("is-scroll-active", section === focused),
+    );
+  };
+  earnSectionObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) focusedSections.add(entry.target);
+        else focusedSections.delete(entry.target);
+      });
+      updateFocus();
+    },
+    { rootMargin: "-40% 0px -40% 0px", threshold: 0 },
+  );
+  sections.forEach((section) => earnSectionObserver.observe(section));
 }
 function showRouteLoading(route) {
   const titles = { earn: "Earn", support: "Support", admin: "Admin console" };
@@ -3369,6 +3400,10 @@ async function submitAuth(mode) {
 function shell(body, tab = "dashboard") {
   activeRoute = tab;
   activeAuthMode = null;
+  if (tab !== "earn") {
+    earnSectionObserver?.disconnect();
+    earnSectionObserver = null;
+  }
   startAccountRefresh();
   applyLanguageDocument();
   if (tab !== "earn") {
@@ -4586,6 +4621,7 @@ async function earn() {
     `<header class="topbar"><div><h1>Earn</h1><p>Put your assets to work and build your Vault.</p></div><div class="profile"><div class="avatar">✦</div>Earn</div></header><section class="card earn-summary" data-earn-gate="${eligible}"><div><div class="balance-label">Total Vault value</div><div class="balance" id="earnBalance">${money(balance)}</div><div class="earn-status ${eligible ? "eligible" : "locked"}">${eligible ? "Available to stake" : "Locked · $2,000 minimum balance"}</div></div></section><section class="earn-welcome"><div><div class="eyebrow">Earn opportunities</div><h2>Make more of your assets.</h2><p>Choose an earning path below. Your opportunities stay together in this dashboard.</p></div><span class="earn-spark">✦</span></section><div id="paperTradingPanel">${paperSection}</div>${stakingSection}<div id="memeTradingPanel">${memePaperTradingMarkup(memeMarketError)}</div>${reliefSection}${gameSection}${referralSection}`,
     "earn",
   );
+  observeEarnSectionFocus();
   renderPuzzle();
   if (puzzleState.started) startPuzzleClock();
   startPriceRefresh();
