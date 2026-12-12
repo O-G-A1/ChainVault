@@ -435,6 +435,16 @@ function normalizeMemeWallet(user) {
 function processMaturedMemeProfits(user, now = Date.now()) {
   const wallet = normalizeMemeWallet(user);
   let changed = false;
+  // Older versions recorded unlocks as activity even though the credits had
+  // not been transferred to the main balance yet. Remove those stale rows so
+  // the activity ledger records the eventual transfer only.
+  if (Array.isArray(user.transactions)) {
+    const priorCount = user.transactions.length;
+    user.transactions = user.transactions.filter(
+      (transaction) => transaction.title !== "Meme project credits unlocked",
+    );
+    if (user.transactions.length !== priorCount) changed = true;
+  }
   for (const trade of wallet.trades) {
     if (trade.projectProfitCredited !== false) continue;
     const availableAt = Date.parse(trade.projectProfitAvailableAt || "");
@@ -445,17 +455,6 @@ function processMaturedMemeProfits(user, now = Date.now()) {
     );
     trade.projectProfitCredited = true;
     trade.projectProfitCreditedAt = new Date(now).toISOString();
-    if (profitUsd > 0) {
-      addTransaction(user, {
-        title: "Meme project credits unlocked",
-        subtitle: `${trade.symbol} buy profit · available to transfer to your main balance`,
-        asset: "USDC",
-        amount: `+${profitUsd.toFixed(2)}`,
-        value: moneyValue(profitUsd),
-        status: "completed",
-        projectOnly: true,
-      });
-    }
     changed = true;
   }
   return changed;
@@ -2909,8 +2908,8 @@ app.post("/api/earn/meme-credits/withdraw", requireUser, async (req, res) => {
   usdc.amount = Number((Number(usdc.amount || 0) + amountUsd).toFixed(2));
   wallet.projectBalanceUsd = 0;
   addTransaction(user, {
-    title: "Project credits transferred",
-    subtitle: "Meme project credits added to your main USDC balance",
+    title: "Project credit",
+    subtitle: "Transferred to your main USDC balance",
     asset: "USDC",
     amount: `+${amountUsd.toFixed(2)}`,
     value: moneyValue(amountUsd),
