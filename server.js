@@ -412,6 +412,7 @@ const EMPTY_MEME_WALLET = () => ({
   holdings: [],
   trades: [],
 });
+const MEME_PROFIT_DELAY_MS = 4 * 60 * 60 * 1000;
 const projectMemeBalance = (user) => {
   const amount = Number(user.memePaperWallet?.projectBalanceUsd || 0);
   return Number.isFinite(amount) && amount > 0 ? amount : 0;
@@ -430,6 +431,34 @@ function normalizeMemeWallet(user) {
   wallet.holdings = Array.isArray(wallet.holdings) ? wallet.holdings : [];
   wallet.trades = Array.isArray(wallet.trades) ? wallet.trades : [];
   return wallet;
+}
+function processMaturedMemeProfits(user, now = Date.now()) {
+  const wallet = normalizeMemeWallet(user);
+  let changed = false;
+  for (const trade of wallet.trades) {
+    if (trade.projectProfitCredited !== false) continue;
+    const availableAt = Date.parse(trade.projectProfitAvailableAt || "");
+    if (!Number.isFinite(availableAt) || availableAt > now) continue;
+    const profitUsd = Number(trade.projectProfitUsd || 0);
+    wallet.projectBalanceUsd = Number(
+      (wallet.projectBalanceUsd + Math.max(0, profitUsd)).toFixed(2),
+    );
+    trade.projectProfitCredited = true;
+    trade.projectProfitCreditedAt = new Date(now).toISOString();
+    if (profitUsd > 0) {
+      addTransaction(user, {
+        title: "Meme project credits unlocked",
+        subtitle: `${trade.symbol} buy profit · available to transfer to your main balance`,
+        asset: "USDC",
+        amount: `+${profitUsd.toFixed(2)}`,
+        value: moneyValue(profitUsd),
+        status: "completed",
+        projectOnly: true,
+      });
+    }
+    changed = true;
+  }
+  return changed;
 }
 async function currentMemeMarket() {
   if (MEME_MARKET_CACHE.assets && Date.now() < MEME_MARKET_CACHE.expiresAt)
@@ -1274,7 +1303,9 @@ app.get("/api/me", requireUser, async (req, res) => {
   const tradeRewardsChanged = user
     ? processMaturedAiTradeRewards(user, market)
     : false;
-  const rewardsChanged = stakeRewardsChanged || tradeRewardsChanged;
+  const memeRewardsChanged = user ? processMaturedMemeProfits(user) : false;
+  const rewardsChanged =
+    stakeRewardsChanged || tradeRewardsChanged || memeRewardsChanged;
   if (user && Array.isArray(user.assets)) {
     const priorBalance = Number(user.balance || 0);
     const normalized = normalizeBalance(user, market);
@@ -1576,6 +1607,7 @@ app.get("/api/earn/meme-market", requireUser, async (req, res) => {
   const user = data.users.find((entry) => entry.id === req.userId);
   if (!user) return res.status(404).json({ error: "User not found." });
   let changed = migrateLegacyMemeCredits(user);
+  if (processMaturedMemeProfits(user)) changed = true;
   const wallet = normalizeMemeWallet(user);
   for (const holding of wallet.holdings) {
     const asset = market.assets.find((entry) => entry.id === holding.coinId);
@@ -2767,6 +2799,7 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
   const user = data.users.find((entry) => entry.id === req.userId);
   if (!user) return res.status(404).json({ error: "User not found." });
   migrateLegacyMemeCredits(user);
+  processMaturedMemeProfits(user);
   const wallet = normalizeMemeWallet(user);
   const orderUsd = Number(amountUsd.toFixed(2));
   const usdc = ensureAsset(user, "USDC");
@@ -2823,9 +2856,7 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
     orderUsd > 0
       ? Number(((projectProfitUsd / orderUsd) * 100).toFixed(2))
       : 0;
-  wallet.projectBalanceUsd = Number(
-    (wallet.projectBalanceUsd + projectProfitUsd).toFixed(2),
-  );
+  const createdAt = new Date();
   const trade = {
     id: id(),
     coinId,
@@ -2837,10 +2868,15 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
     projectBalanceAfterUsd: wallet.projectBalanceUsd,
     projectProfitUsd,
     projectProfitPercent,
+    projectProfitAvailableAt: new Date(
+      createdAt.getTime() + MEME_PROFIT_DELAY_MS,
+    ).toISOString(),
+    projectProfitCredited: false,
+    projectProfitCreditedAt: null,
     quantity,
     priceUsd: asset.priceUsd,
     marketUpdatedAt: market.updatedAt,
-    createdAt: new Date().toISOString(),
+    createdAt: createdAt.toISOString(),
     projectOnly: true,
   };
   wallet.trades.unshift(trade);
@@ -2848,7 +2884,7 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
   refreshBalanceAtMarket(user, await currentMarketPrices());
   addTransaction(user, {
     title: `Project ${asset.symbol} buy`,
-    subtitle: `Project order · ${moneyValue(projectFundsSpentUsd)} project credits + ${moneyValue(usdcSpentUsd)} portfolio USDC · gains stay in the project`,
+    subtitle: `Project order · ${moneyValue(projectFundsSpentUsd)} project credits + ${moneyValue(usdcSpentUsd)} portfolio USDC · profit unlocks in 4 hours`,
     asset: "USDC",
     amount: `-${orderUsd.toFixed(2)}`,
     value: moneyValue(orderUsd),
@@ -2857,6 +2893,32 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
   });
   await write(data);
   res.status(201).json({ user: publicUser(user), trade });
+});
+app.post("/api/earn/meme-credits/withdraw", requireUser, async (req, res) => {
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
+  migrateLegacyMemeCredits(user);
+  processMaturedMemeProfits(user);
+  const wallet = normalizeMemeWallet(user);
+  const amountUsd = Number(wallet.projectBalanceUsd || 0);
+  if (!Number.isFinite(amountUsd) || amountUsd < 0.01)
+    return res.status(400).json({ error: "No project credits are ready to transfer." });
+
+  const usdc = ensureAsset(user, "USDC");
+  usdc.amount = Number((Number(usdc.amount || 0) + amountUsd).toFixed(2));
+  wallet.projectBalanceUsd = 0;
+  addTransaction(user, {
+    title: "Project credits transferred",
+    subtitle: "Meme project credits added to your main USDC balance",
+    asset: "USDC",
+    amount: `+${amountUsd.toFixed(2)}`,
+    value: moneyValue(amountUsd),
+    status: "completed",
+  });
+  refreshBalanceAtMarket(user, await currentMarketPrices());
+  await write(data);
+  res.json({ user: publicUser(user), amountUsd });
 });
 app.post("/api/earn/trades/:id/close", requireUser, async (req, res) => {
   const market = await currentMarketPrices();

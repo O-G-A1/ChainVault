@@ -4308,6 +4308,15 @@ function formatMemePaperUsd(amount) {
     maximumFractionDigits: 4,
   }).format(Number(amount) || 0);
 }
+function memeCreditCountdown(availableAt) {
+  const unlockTime = Date.parse(availableAt || "");
+  const remaining = Number.isFinite(unlockTime)
+    ? Math.max(0, unlockTime - Date.now())
+    : 0;
+  const hours = Math.floor(remaining / 3_600_000);
+  const minutes = Math.floor((remaining % 3_600_000) / 60_000);
+  return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+}
 function toggleMemeRecommendations() {
   memeRecommendationsVisible = !memeRecommendationsVisible;
   const panel = document.getElementById("memeTradingPanel");
@@ -4367,14 +4376,20 @@ function memePaperTradingMarkup(marketError = memeMarketError) {
       const hasProjectProfit =
         typeof profitUsd === "number" && Number.isFinite(profitUsd);
       const profitStatus =
-        typeof trade.projectProfitUsd === "number"
-          ? "credited to project funds"
-          : "historical · not credited";
-      return `<div class="meme-trade-row"><div><strong>Project ${escapeHtml(trade.symbol)} buy</strong><small>${new Date(trade.createdAt).toLocaleString()}</small></div><div><strong>${money(trade.amountUsd)}</strong><small>${Number(trade.quantity).toLocaleString("en-US", { maximumFractionDigits: 8 })} ${escapeHtml(trade.symbol)}</small>${hasProjectProfit ? `<small class="meme-paper-pnl">Project P&amp;L +${formatMemePaperUsd(profitUsd)} (${Number(profitPercent || 0).toFixed(2)}%) · ${profitStatus}</small>` : ""}</div></div>`;
+        trade.projectProfitCredited === false
+          ? `Unlocks in ${memeCreditCountdown(trade.projectProfitAvailableAt)}`
+          : trade.projectProfitCredited === true
+            ? "Ready in project credits"
+            : "Previously credited";
+      const profitClass =
+        trade.projectProfitCredited === false
+          ? "meme-paper-pnl is-pending"
+          : "meme-paper-pnl";
+      return `<div class="meme-trade-row"><div><strong>Project ${escapeHtml(trade.symbol)} buy</strong><small>${new Date(trade.createdAt).toLocaleString()}</small></div><div><strong>${money(trade.amountUsd)}</strong><small>${Number(trade.quantity).toLocaleString("en-US", { maximumFractionDigits: 8 })} ${escapeHtml(trade.symbol)}</small>${hasProjectProfit ? `<small class="${profitClass}">Project profit +${formatMemePaperUsd(profitUsd)} (${Number(profitPercent || 0).toFixed(2)}%) · ${profitStatus}</small>` : ""}</div></div>`;
     })
     .join("");
   const marketReady = Boolean(assets.length);
-  return `<section class="earn-section meme-paper-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Meme project</div><h2>Meme market</h2><p>Explore popular meme assets and place project buys with portfolio USDC or project credits. Purchases add meme holdings and project credits to portfolio value.</p></div><div class="meme-wallet-summary"><span>Portfolio value</span><strong>${money(currentPortfolioValue)}</strong><small>Available for project buys · ${money(availableToBuy)}</small><small>Portfolio USDC · ${money(usdcBalance)}</small><small>Project credits · ${money(projectBalance)} · buy-only</small><small>Meme holdings · ${money(holdingsValue)}</small></div></div><div class="meme-demo-disclosure"><strong>Project P&amp;L and project credits</strong><span>Each project buy gets random P&amp;L of 0–5% of its order value, added to project credits and included in project portfolio value. Project credits can fund later meme buys only; they cannot be withdrawn, sent, swapped, or used for other features. This is a school-project mechanic, not market-generated profit. The meme holdings use current market quotes; no blockchain meme asset is purchased. Admin-funded portfolio USDC remains separate.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? `Live quotes · updated ${new Date(memeMarketData.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Live meme market quotes unavailable"}</span></div><div class="meme-recommendation-controls"><p>See the 10 most active coins in CoinGecko’s meme-token category, ranked by 24-hour trading volume. Newly listed coins appear once the market provider indexes them.</p><button class="outline" type="button" aria-expanded="${memeRecommendationsVisible}" onclick="toggleMemeRecommendations()">${memeRecommendationsVisible ? "Hide recommendations" : "See recommendations"}</button></div>${marketError ? `<p class="error meme-market-error">${escapeHtml(marketError)}</p>` : ""}<div class="meme-recommendation-content" ${memeRecommendationsVisible ? "" : "hidden"}><div class="meme-market-list">${assetRows || '<p class="earn-empty-state">Meme asset prices will appear when live market data is available. Project buys are disabled until then.</p>'}</div></div><div class="meme-trade-history"><div class="paper-ledger-heading"><div><div class="eyebrow">Project activity</div><h3>Recent buys</h3></div><span class="paper-local-tag">${wallet.trades.length} TOTAL</span></div>${trades || '<p class="earn-empty-state">Your project buys will appear here.</p>'}</div></section>`;
+  return `<section class="earn-section meme-paper-section"><div class="earn-section-heading"><div><div class="eyebrow">Earn · Meme project</div><h2>Meme market</h2><p>Explore meme assets using portfolio USDC or available project credits.</p></div><div class="meme-wallet-summary"><span>Portfolio value</span><strong>${money(currentPortfolioValue)}</strong><small>Available for project buys · ${money(availableToBuy)}</small><small>Portfolio USDC · ${money(usdcBalance)}</small><div class="meme-credit-card"><div><span>Project credits ready</span><strong>${money(projectBalance)}</strong></div><small>Transfer ready credits to your main USDC balance.</small><button class="meme-credit-withdraw" type="button" onclick="withdrawMemeCredits(this)" ${projectBalance < 0.01 ? "disabled" : ""}>Transfer to main balance</button></div><small>Meme holdings · ${money(holdingsValue)}</small></div></div><div class="meme-demo-disclosure"><strong>Project profit schedule</strong><span>Each meme buy generates random project profit of 0–5% of the purchase amount. Profit becomes project credits 4 hours after the buy. Transfer ready credits to your main USDC balance using the button above. This is a school-project mechanic, not market-generated profit. Meme holdings use current market quotes; no blockchain meme asset is purchased.</span></div><div class="paper-market-strip"><span class="paper-market-dot ${marketReady ? "is-live" : ""}"></span><span>${marketReady ? `Live quotes · updated ${new Date(memeMarketData.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Live meme market quotes unavailable"}</span></div><div class="meme-recommendation-controls"><p>See the 10 most active coins in CoinGecko’s meme-token category, ranked by 24-hour trading volume. Newly listed coins appear once the market provider indexes them.</p><button class="outline" type="button" aria-expanded="${memeRecommendationsVisible}" onclick="toggleMemeRecommendations()">${memeRecommendationsVisible ? "Hide recommendations" : "See recommendations"}</button></div>${marketError ? `<p class="error meme-market-error">${escapeHtml(marketError)}</p>` : ""}<div class="meme-recommendation-content" ${memeRecommendationsVisible ? "" : "hidden"}><div class="meme-market-list">${assetRows || '<p class="earn-empty-state">Meme asset prices will appear when live market data is available. Project buys are disabled until then.</p>'}</div></div><div class="meme-trade-history"><div class="paper-ledger-heading"><div><div class="eyebrow">Project activity</div><h3>Recent buys</h3></div><span class="paper-local-tag">${wallet.trades.length} TOTAL</span></div>${trades || '<p class="earn-empty-state">Your project buys will appear here.</p>'}</div></section>`;
 }
 async function buyMemeAsset(coinId) {
   const amountUsd = Number(
@@ -4396,11 +4411,36 @@ async function buyMemeAsset(coinId) {
     me = result.user;
     await earn();
     showNotice(
-      `Project purchase complete: ${result.trade.quantity.toLocaleString("en-US", { maximumFractionDigits: 8 })} ${result.trade.symbol} for ${money(result.trade.amountUsd)}. Project P&L: +${formatMemePaperUsd(result.trade.projectProfitUsd)} (${result.trade.projectProfitPercent.toFixed(2)}%) added to buy-only project funds; it is not withdrawable.`,
+      `Project purchase complete: ${result.trade.quantity.toLocaleString("en-US", { maximumFractionDigits: 8 })} ${result.trade.symbol} for ${money(result.trade.amountUsd)}. Project profit of ${formatMemePaperUsd(result.trade.projectProfitUsd)} will be available in 4 hours.`,
       "Project buy complete",
     );
   } catch (error) {
     showNotice(error.message, "Project buy unavailable");
+  }
+}
+async function withdrawMemeCredits(button) {
+  if (button?.disabled) return;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Transferring…";
+  }
+  try {
+    const result = await api("/api/earn/meme-credits/withdraw", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    me = result.user;
+    await earn();
+    showNotice(
+      `${money(result.amountUsd)} in project credits was added to your main USDC balance.`,
+      "Credits transferred",
+    );
+  } catch (error) {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Transfer to main balance";
+    }
+    showNotice(error.message, "Transfer unavailable");
   }
 }
 async function earn() {

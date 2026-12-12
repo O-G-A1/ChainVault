@@ -2019,6 +2019,14 @@ nav {
 .meme-wallet-summary span, .meme-wallet-summary small { color: var(--muted); font-size: 11px; }
 .meme-wallet-summary strong { color: #8af0b8; font: 600 20px "Space Grotesk"; font-variant-numeric: tabular-nums; }
 .meme-wallet-summary small { line-height: 1.4; }
+.meme-credit-card { display: grid; gap: 7px; min-width: 0; padding: 12px; border: 1px solid #315d47; border-radius: 11px; background: linear-gradient(135deg, #182b22, #111b18); text-align: left; }
+.meme-credit-card > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.meme-credit-card > div span { color: #b7e9cc; font-size: 11px; font-weight: 700; }
+.meme-credit-card > div strong { color: #a4f3c1; font: 600 17px "Space Grotesk"; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meme-credit-card > small { color: #a8b9ae; font-size: 10px; line-height: 1.4; }
+.meme-credit-withdraw { width: 100%; padding: 9px 11px; border: 1px solid #47775b; border-radius: 8px; color: #e8fff0; background: linear-gradient(135deg, #287048, #20553a); font-size: 11px; font-weight: 700; transition: background 160ms ease, opacity 160ms ease; }
+.meme-credit-withdraw:hover:not(:disabled) { background: linear-gradient(135deg, #338454, #286846); }
+.meme-credit-withdraw:disabled { cursor: not-allowed; opacity: .48; }
 .meme-demo-disclosure {
   display: grid;
   gap: 5px;
@@ -2087,6 +2095,7 @@ nav {
 .meme-trade-row strong { font-size: 11px; }
 .meme-trade-row small { margin-top: 4px; color: var(--muted); font-size: 10px; }
 .meme-trade-row .meme-paper-pnl { color: #a4f3c1; }
+.meme-trade-row .meme-paper-pnl.is-pending { color: #e6c18c; }
 .ai-reward-disclosure {
   display: grid;
   gap: 5px;
