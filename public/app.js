@@ -3561,7 +3561,11 @@ function supportMessageRows(messages = [], role = "user") {
             hour: "numeric",
             minute: "2-digit",
           });
-      return `<article class="support-message ${mine ? "mine" : "theirs"}"><div class="support-message-meta"><b>${sender}</b><time>${timestamp}</time></div><p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p></article>`;
+      const image = typeof message.image === "string" && /^data:image\/(?:jpeg|png|webp);base64,/.test(message.image)
+        ? `<a class="support-image-link" href="${message.image}" target="_blank" rel="noopener"><img class="support-message-image" src="${message.image}" alt="Image sent in support chat" loading="lazy"></a>`
+        : "";
+      const body = message.text ? `<p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>` : "";
+      return `<article class="support-message ${mine ? "mine" : "theirs"}"><div class="support-message-meta"><b>${sender}</b><time>${timestamp}</time></div>${image}${body}</article>`;
     })
     .join("");
 }
@@ -3578,20 +3582,77 @@ function renderSupportMessages(
   container.innerHTML = supportMessageRows(messages, role);
   if (forceBottom || nearBottom) container.scrollTop = container.scrollHeight;
 }
+const supportImageDrafts = {};
+async function prepareSupportImage(file) {
+  if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type))
+    throw new Error("Choose a JPEG, PNG, or WebP image.");
+  if (file.size > 12 * 1024 * 1024) throw new Error("Choose an image smaller than 12 MB.");
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  let quality = 0.82;
+  let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+  while (blob && blob.size > 1024 * 1024 && quality > 0.42) {
+    quality -= 0.1;
+    blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+  }
+  if (!blob || blob.size > 1024 * 1024) throw new Error("This image is too large to send. Try a smaller image.");
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("This image could not be prepared."));
+    reader.readAsDataURL(blob);
+  });
+}
 function configureSupportComposer(inputId, buttonId) {
   const input = document.getElementById(inputId);
   const button = document.getElementById(buttonId);
   if (!input || !button) return;
+  const fileInput = document.getElementById(`${inputId}Image`);
+  const addButton = document.getElementById(`${inputId}AddImage`);
+  const preview = document.getElementById(`${inputId}ImagePreview`);
+  const draftKey = inputId;
   const update = () => {
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
-    button.disabled = !input.value.trim();
+    button.disabled = !input.value.trim() && !supportImageDrafts[draftKey];
   };
   input.addEventListener("input", update);
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      if (input.value.trim() && !button.disabled) input.form.requestSubmit();
+      if (!button.disabled) input.form.requestSubmit();
+    }
+  });
+  addButton?.addEventListener("click", () => fileInput?.click());
+  fileInput?.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    addButton.disabled = true;
+    addButton.textContent = "Preparing…";
+    try {
+      const image = await prepareSupportImage(file);
+      supportImageDrafts[draftKey] = image;
+      preview.innerHTML = `<img src="${image}" alt="Image preview"><span>${escapeHtml(file.name)}</span><button type="button" aria-label="Remove image">×</button>`;
+      preview.hidden = false;
+      preview.querySelector("button").addEventListener("click", () => {
+        delete supportImageDrafts[draftKey];
+        preview.hidden = true;
+        preview.innerHTML = "";
+        fileInput.value = "";
+        update();
+      });
+    } catch (error) {
+      showNotice(error.message);
+    } finally {
+      addButton.disabled = false;
+      addButton.innerHTML = '<span aria-hidden="true">＋</span> Image';
+      fileInput.value = "";
+      update();
     }
   });
   update();
@@ -3606,7 +3667,7 @@ async function support() {
     if (routeVersion !== navigationVersion) return;
     activeSupportConversation = response.conversation;
     shell(
-      `<main class="support-screen"><header class="support-screen-header"><button class="support-back" type="button" onclick="dashboard()" aria-label="Back to dashboard"><span aria-hidden="true">←</span><span>Vault</span></button><span class="support-agent-avatar" aria-hidden="true">OV</span><div class="support-agent-copy"><b>OnchainVault support</b><span>Private conversation · Replies appear here</span></div><span class="support-status"><span></span>Secure chat</span></header><div class="support-messages" id="supportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendSupportMessage(event)"><label class="sr-only" for="supportMessageInput">Your message</label><textarea id="supportMessageInput" maxlength="2000" rows="1" placeholder="Write a message…" required></textarea><div class="support-composer-footer"><span>Messages are automatically cleared after 24 hours. Never share passwords or recovery phrases.</span><button class="primary" id="supportSendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button></div></form></main>`,
+      `<main class="support-screen"><header class="support-screen-header"><button class="support-back" type="button" onclick="dashboard()" aria-label="Back to dashboard"><span aria-hidden="true">←</span><span>Vault</span></button><span class="support-agent-avatar" aria-hidden="true">OV</span><div class="support-agent-copy"><b>OnchainVault support</b><span>Private conversation · Replies appear here</span></div><span class="support-status"><span></span>Secure chat</span></header><div class="support-messages" id="supportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendSupportMessage(event)"><div class="support-image-preview" id="supportMessageInputImagePreview" hidden></div><label class="sr-only" for="supportMessageInput">Your message</label><textarea id="supportMessageInput" maxlength="2000" rows="1" placeholder="Write a message…"></textarea><input class="sr-only" id="supportMessageInputImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never share passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="supportMessageInputAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="supportSendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button></div></div></form></main>`,
       "support",
     );
     renderSupportMessages(
@@ -3645,16 +3706,20 @@ async function sendSupportMessage(event) {
   const input = document.getElementById("supportMessageInput");
   const button = document.getElementById("supportSendButton");
   const text = input.value.trim();
-  if (!text) return;
+  const image = supportImageDrafts.supportMessageInput;
+  if (!text && !image) return;
   button.disabled = true;
   button.textContent = "Sending…";
   try {
     const response = await api("/api/support/messages", {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, ...(image ? { image } : {}) }),
     });
     activeSupportConversation = response.conversation;
     input.value = "";
+    delete supportImageDrafts.supportMessageInput;
+    const preview = document.getElementById("supportMessageInputImagePreview");
+    if (preview) { preview.hidden = true; preview.innerHTML = ""; }
     renderSupportMessages(
       "supportMessages",
       activeSupportConversation.messages,
@@ -3665,7 +3730,7 @@ async function sendSupportMessage(event) {
   } catch (error) {
     showNotice(error.message);
   } finally {
-    button.disabled = !input.value.trim();
+    button.disabled = !input.value.trim() && !supportImageDrafts.supportMessageInput;
     button.innerHTML = 'Send message <span aria-hidden="true">↗</span>';
     input.focus();
   }
@@ -5498,7 +5563,7 @@ function adminSupportInbox(conversations) {
   const rows = conversations.length
     ? conversations
         .map((conversation) => {
-          const preview = conversation.lastMessage?.text || "No messages yet";
+          const preview = conversation.lastMessage?.text || (conversation.lastMessage?.image ? "Image attachment" : "No messages yet");
           const updated = new Date(conversation.updatedAt).toLocaleString([], {
             month: "short",
             day: "numeric",
@@ -5527,7 +5592,7 @@ async function openAdminSupport(id) {
     document.getElementById("adminSupportModal")?.remove();
     document.body.insertAdjacentHTML(
       "beforeend",
-      `<div class="modal-bg support-admin-fullscreen-bg" id="adminSupportModal"><section class="modal support-admin-modal support-admin-fullscreen" role="dialog" aria-modal="true" aria-labelledby="adminSupportTitle"><header class="support-screen-header"><button class="support-back" type="button" onclick="closeAdminSupport()" aria-label="Back to support inbox"><span aria-hidden="true">←</span><span>Inbox</span></button><span class="support-agent-avatar" aria-hidden="true">${escapeHtml(initials(response.user.name))}</span><div class="support-agent-copy"><b id="adminSupportTitle">${escapeHtml(response.user.name)}</b><span>${escapeHtml(response.user.email)} · Customer conversation</span></div><span class="support-status"><span></span>Private chat</span></header><div class="support-messages admin-support-messages" id="adminSupportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendAdminSupportReply(event)"><label class="sr-only" for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="2000" rows="1" placeholder="Write a reply…" required></textarea><div class="support-composer-footer"><span>Messages are automatically cleared after 24 hours. Never request passwords or recovery phrases.</span><button class="primary" id="adminSupportSend" type="submit" disabled>Send reply <span aria-hidden="true">↗</span></button></div></form></section></div>`,
+      `<div class="modal-bg support-admin-fullscreen-bg" id="adminSupportModal"><section class="modal support-admin-modal support-admin-fullscreen" role="dialog" aria-modal="true" aria-labelledby="adminSupportTitle"><header class="support-screen-header"><button class="support-back" type="button" onclick="closeAdminSupport()" aria-label="Back to support inbox"><span aria-hidden="true">←</span><span>Inbox</span></button><span class="support-agent-avatar" aria-hidden="true">${escapeHtml(initials(response.user.name))}</span><div class="support-agent-copy"><b id="adminSupportTitle">${escapeHtml(response.user.name)}</b><span>${escapeHtml(response.user.email)} · Customer conversation</span></div><span class="support-status"><span></span>Private chat</span></header><div class="support-messages admin-support-messages" id="adminSupportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendAdminSupportReply(event)"><div class="support-image-preview" id="adminSupportReplyImagePreview" hidden></div><label class="sr-only" for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="2000" rows="1" placeholder="Write a reply…"></textarea><input class="sr-only" id="adminSupportReplyImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never request passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="adminSupportReplyAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="adminSupportSend" type="submit" disabled>Send reply <span aria-hidden="true">↗</span></button></div></div></form></section></div>`,
     );
     renderSupportMessages(
       "adminSupportMessages",
@@ -5574,15 +5639,19 @@ async function sendAdminSupportReply(event) {
   const input = document.getElementById("adminSupportReply");
   const button = document.getElementById("adminSupportSend");
   const text = input.value.trim();
-  if (!text) return;
+  const image = supportImageDrafts.adminSupportReply;
+  if (!text && !image) return;
   button.disabled = true;
   button.textContent = "Sending…";
   try {
     const response = await api(
       `/api/admin/support/${encodeURIComponent(adminSupportConversationId)}/messages`,
-      { method: "POST", body: JSON.stringify({ text }) },
+      { method: "POST", body: JSON.stringify({ text, ...(image ? { image } : {}) }) },
     );
     input.value = "";
+    delete supportImageDrafts.adminSupportReply;
+    const preview = document.getElementById("adminSupportReplyImagePreview");
+    if (preview) { preview.hidden = true; preview.innerHTML = ""; }
     renderSupportMessages(
       "adminSupportMessages",
       response.conversation.messages,
@@ -5596,7 +5665,7 @@ async function sendAdminSupportReply(event) {
   } catch (error) {
     showNotice(error.message);
   } finally {
-    button.disabled = !input.value.trim();
+    button.disabled = !input.value.trim() && !supportImageDrafts.adminSupportReply;
     button.innerHTML = 'Send reply <span aria-hidden="true">↗</span>';
     input.focus();
   }

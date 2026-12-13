@@ -18,7 +18,7 @@ const EMAIL_TO = process.env.EMAIL_TO || "paymentintel@gmail.com";
 const EMAIL_FROM = process.env.EMAIL_FROM;
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const SESSION_IDLE_MS = 60 * 60 * 1000;
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
 // Salted hashes keep raw passwords out of storage. Legacy demo hashes are only
@@ -1517,10 +1517,12 @@ app.get("/api/support/conversation", requireUser, async (req, res) => {
 });
 app.post("/api/support/messages", requireUser, async (req, res) => {
   const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
-  if (!text || text.length > 2000)
+  const image = typeof req.body.image === "string" ? req.body.image : "";
+  const validImage = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(image);
+  if ((!text && !image) || text.length > 2000 || (image && (!validImage || image.length > 1_500_000)))
     return res
       .status(400)
-      .json({ error: "Write a message of up to 2,000 characters." });
+      .json({ error: "Add a message or a supported image up to 1 MB." });
   const data = await read();
   expireSupportMessages(data);
   const user = data.users.find((entry) => entry.id === req.userId);
@@ -1545,6 +1547,7 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
     senderRole: "user",
     senderName: user.name,
     text,
+    ...(image ? { image } : {}),
     createdAt: now,
     readByUser: true,
     readByAdmin: false,
@@ -1571,6 +1574,7 @@ app.get("/api/admin/support", requireAdmin, async (_req, res) => {
         lastMessage: lastMessage
           ? {
               text: lastMessage.text,
+              image: Boolean(lastMessage.image),
               senderRole: lastMessage.senderRole,
               createdAt: lastMessage.createdAt,
             }
@@ -1610,10 +1614,12 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
 });
 app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
   const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
-  if (!text || text.length > 2000)
+  const image = typeof req.body.image === "string" ? req.body.image : "";
+  const validImage = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(image);
+  if ((!text && !image) || text.length > 2000 || (image && (!validImage || image.length > 1_500_000)))
     return res
       .status(400)
-      .json({ error: "Write a message of up to 2,000 characters." });
+      .json({ error: "Add a message or a supported image up to 1 MB." });
   const data = await read();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find(
@@ -1629,6 +1635,7 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
     senderRole: "admin",
     senderName: admin.name,
     text,
+    ...(image ? { image } : {}),
     createdAt: now,
     readByUser: false,
     readByAdmin: true,
