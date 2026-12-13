@@ -949,6 +949,23 @@ const processMaturedAiTradeRewards = (user, market, now = Date.now()) => {
   }
   return changed;
 };
+const aiTradeLockedAmounts = (user) => {
+  const locked = new Map();
+  for (const trade of user.earnTrades || []) {
+    if (trade.status !== "active") continue;
+    // Older active orders predate explicit lock fields, so infer their credited
+    // asset from the recorded fill amounts.
+    const symbol =
+      trade.lockedAsset || (trade.side === "buy" ? trade.base : trade.quote);
+    const amount = Number(
+      trade.lockedAmount ??
+        (trade.side === "buy" ? trade.baseAmount : trade.quoteAmount),
+    );
+    if (!symbol || !Number.isFinite(amount) || amount <= 0) continue;
+    locked.set(symbol, (locked.get(symbol) || 0) + amount);
+  }
+  return locked;
+};
 const planAiTradeClosePenalty = (user, market, amountUsd) => {
   let remainingUsd = amountUsd;
   const assets = [...(user.assets || [])]
@@ -2667,10 +2684,18 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
   processMaturedAiTradeRewards(user, market);
   const baseAsset = ensureAsset(user, base);
   const quoteAsset = ensureAsset(user, quote);
+  const lockedAmounts = aiTradeLockedAmounts(user);
+  const availableBaseAmount = Math.max(
+    0,
+    Number(baseAsset.amount || 0) - (lockedAmounts.get(base) || 0),
+  );
+  const availableQuoteAmount = Math.max(
+    0,
+    Number(quoteAsset.amount || 0) - (lockedAmounts.get(quote) || 0),
+  );
   let baseAmount = Number(
     (notionalUsd / basePrice).toFixed(ASSET_DECIMALS[base]),
   );
-  const availableBaseAmount = Number(baseAsset.amount || 0);
   if (side === "sell" && baseAmount > availableBaseAmount) {
     const roundingTolerance = Math.max(
       10 ** -ASSET_DECIMALS[base],
@@ -2702,9 +2727,9 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
       });
 
   if (side === "buy") {
-    if (Number(quoteAsset.amount || 0) + 1e-12 < quoteAmount)
+    if (availableQuoteAmount + 1e-12 < quoteAmount)
       return res.status(400).json({
-        error: `Insufficient ${quote} balance. Available: ${Number(quoteAsset.amount || 0)} ${quote}.`,
+        error: `Insufficient available ${quote} balance. Available: ${availableQuoteAmount} ${quote}.`,
       });
     quoteAsset.amount = Number(
       (Number(quoteAsset.amount) - quoteAmount).toFixed(ASSET_DECIMALS[quote]),
@@ -2749,6 +2774,8 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
     rewardPaidUsd: 0,
     status: "active",
     rewardEligible: true,
+    lockedAsset: side === "buy" ? base : quote,
+    lockedAmount: side === "buy" ? baseAmount : quoteAmount,
   };
   user.earnTrades.unshift(trade);
   user.earnTrades = [

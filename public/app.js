@@ -4323,21 +4323,37 @@ function updatePaperOrderPreview() {
     return;
   }
   amountInput.disabled = false;
+  const lockedAmount = (symbol) =>
+    (me?.earnTrades || []).reduce((total, trade) => {
+      if (trade.status !== "active") return total;
+      const lockedSymbol =
+        trade.lockedAsset || (trade.side === "buy" ? trade.base : trade.quote);
+      const amount = Number(
+        trade.lockedAmount ??
+          (trade.side === "buy" ? trade.baseAmount : trade.quoteAmount),
+      );
+      return lockedSymbol === symbol && Number.isFinite(amount)
+        ? total + amount
+        : total;
+    }, 0);
+  const quoteBalance = Math.max(
+    0,
+    Number(me?.assets?.find((asset) => asset.symbol === quote)?.amount || 0) -
+      lockedAmount(quote),
+  );
+  const baseBalance = Math.max(
+    0,
+    Number(me?.assets?.find((asset) => asset.symbol === base)?.amount || 0) -
+      lockedAmount(base),
+  );
   const buyCapacity =
     Math.floor(
-      ((Number(
-        me?.assets?.find((asset) => asset.symbol === quote)?.amount || 0,
-      ) *
-        quoteUsd) /
+      ((quoteBalance * quoteUsd) /
         1.001) *
         100,
     ) / 100;
   const sellCapacity =
-    Math.floor(
-      Number(me?.assets?.find((asset) => asset.symbol === base)?.amount || 0) *
-        baseUsd *
-        100,
-    ) / 100;
+    Math.floor(baseBalance * baseUsd * 100) / 100;
   quoteNode.textContent = `1 ${base} = ${formatAssetAmount(baseUsd / quoteUsd)} ${quote}`;
   capacityNode.textContent = `Buy available: ${money(buyCapacity)} · Sell available: ${money(sellCapacity)}`;
 }
