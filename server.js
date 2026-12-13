@@ -966,12 +966,32 @@ const aiTradeLockedAmounts = (user) => {
   }
   return locked;
 };
-const planAiTradeClosePenalty = (user, market, amountUsd) => {
+const planAiTradeClosePenalty = (user, trade, market, amountUsd) => {
   let remainingUsd = amountUsd;
+  const lockedAmounts = new Map();
+  for (const activeTrade of user.earnTrades || []) {
+    if (
+      activeTrade.status !== "active" ||
+      activeTrade.id === trade.id
+    )
+      continue;
+    const symbol =
+      activeTrade.lockedAsset ||
+      (activeTrade.side === "buy" ? activeTrade.base : activeTrade.quote);
+    const amount = Number(
+      activeTrade.lockedAmount ??
+        (activeTrade.side === "buy"
+          ? activeTrade.baseAmount
+          : activeTrade.quoteAmount),
+    );
+    if (symbol && Number.isFinite(amount) && amount > 0)
+      lockedAmounts.set(symbol, (lockedAmounts.get(symbol) || 0) + amount);
+  }
   const assets = [...(user.assets || [])]
     .filter(
       (asset) =>
-        Number(asset.amount) > 0 && Number(market[asset.symbol]?.usd) > 0,
+        Number(asset.amount) - (lockedAmounts.get(asset.symbol) || 0) > 0 &&
+        Number(market[asset.symbol]?.usd) > 0,
     )
     .sort((left, right) => {
       const leftStable = STABLECOINS.has(left.symbol) ? 0 : 1;
@@ -987,13 +1007,26 @@ const planAiTradeClosePenalty = (user, market, amountUsd) => {
     if (remainingUsd <= 1e-8) break;
     const price = Number(market[asset.symbol].usd);
     const scale = 10 ** (ASSET_DECIMALS[asset.symbol] ?? 8);
-    const available = Number(asset.amount);
-    const needed = Math.ceil((remainingUsd / price - 1e-12) * scale) / scale;
-    const amount = Math.min(available, needed);
+    const available = Math.max(
+      0,
+      Number(asset.amount) - (lockedAmounts.get(asset.symbol) || 0),
+    );
+    const availableUsd = available * price;
+    // Consume a whole balance only when it cannot cover the remaining fee.
+    // Otherwise round up once for this final asset and stop, preventing a
+    // separate rounding overcharge on every asset in a multi-asset fee.
+    const amount =
+      availableUsd <= remainingUsd + 1e-12
+        ? available
+        : Math.min(
+            available,
+            Math.ceil((remainingUsd / price - 1e-12) * scale) / scale,
+          );
     if (amount <= 0) continue;
     const valueUsd = amount * price;
     debits.push({ symbol: asset.symbol, amount, valueUsd });
     remainingUsd -= valueUsd;
+    if (remainingUsd <= 1e-8) break;
   }
 
   if (remainingUsd > 0.005) return null;
@@ -1008,7 +1041,7 @@ const closeAiTradePosition = (user, trade, market) => {
         "This order cannot be closed because its original value is unavailable.",
     };
   const closePenaltyUsd = Number((notionalUsd * 0.02).toFixed(2));
-  const debits = planAiTradeClosePenalty(user, market, closePenaltyUsd);
+  const debits = planAiTradeClosePenalty(user, trade, market, closePenaltyUsd);
   if (!debits)
     return {
       status: 400,
