@@ -2653,9 +2653,9 @@ nav {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0;
-    height: calc(68px + env(safe-area-inset-bottom, 0px));
+    height: calc(80px + env(safe-area-inset-bottom, 0px));
     margin: 0;
-    padding: 7px 6px max(7px, env(safe-area-inset-bottom, 0px));
+    padding: 8px 8px max(8px, env(safe-area-inset-bottom, 0px));
     overflow: visible;
     border: 0;
     border-top: 1px solid #2a3040;
@@ -2702,11 +2702,12 @@ nav {
     position: relative;
     z-index: 1;
     justify-self: center;
-    width: 56px;
-    height: 56px;
-    min-height: 56px;
+    --earn-button-size: clamp(44px, 15vw, 64px);
+    width: var(--earn-button-size);
+    height: var(--earn-button-size);
+    min-height: var(--earn-button-size);
     padding: 0;
-    transform: translateY(-10px);
+    transform: translateY(-38px);
     border: 1px solid #ad9fff;
     border-radius: 50%;
     color: #fff;
@@ -2726,7 +2727,7 @@ nav {
   }
   #earnTab .menu-label {
     position: absolute;
-    top: 54px;
+    top: 79px;
     left: 50%;
     width: max-content;
     max-width: 70px;
@@ -2803,7 +2804,7 @@ nav {
   }
   .content {
     margin: 0;
-    padding: 22px 18px calc(88px + env(safe-area-inset-bottom, 0px));
+    padding: 22px 18px calc(128px + env(safe-area-inset-bottom, 0px));
   }
   .app-shell:not(.support-app-shell) { min-height: 100dvh; }
 }
