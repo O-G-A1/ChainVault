@@ -3543,7 +3543,10 @@ function supportMessageRows(messages = [], role = "user") {
   if (!messages.length)
     return `<div class="support-empty"><span class="support-empty-icon">✦</span><b>How can we help?</b><p>Send a message to start a private conversation with OnchainVault support.</p></div>`;
   return messages
-    .map((message) => {
+    .map((message) => supportMessageRow(message, role))
+    .join("");
+}
+function supportMessageRow(message, role) {
       const mine = message.senderRole === role;
       const sender = mine
         ? role === "admin"
@@ -3562,12 +3565,59 @@ function supportMessageRows(messages = [], role = "user") {
             minute: "2-digit",
           });
       const image = typeof message.image === "string" && /^data:image\/(?:jpeg|png|webp);base64,/.test(message.image)
-        ? `<a class="support-image-link" href="${message.image}" target="_blank" rel="noopener"><img class="support-message-image" src="${message.image}" alt="Image sent in support chat" loading="lazy"></a>`
+        ? `<div class="support-image-wrap"><a class="support-image-link" href="${message.image}" target="_blank" rel="noopener"><img class="support-message-image" src="${message.image}" alt="Image sent in support chat" loading="lazy"></a><a class="support-image-download" href="${message.image}" download="support-image.${message.image.slice(11, message.image.indexOf(";")) === "jpeg" ? "jpg" : message.image.slice(11, message.image.indexOf(";"))}">Download image <span aria-hidden="true">↓</span></a></div>`
         : "";
       const body = message.text ? `<p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>` : "";
-      return `<article class="support-message ${mine ? "mine" : "theirs"}"><div class="support-message-meta"><b>${sender}</b><time>${timestamp}</time></div>${image}${body}</article>`;
-    })
-    .join("");
+      return `<article class="support-message ${mine ? "mine" : "theirs"}" data-message-id="${escapeHtml(message.id || "")}"><div class="support-message-meta"><b>${sender}</b><time>${timestamp}</time></div>${image}${body}</article>`;
+}
+const supportChatRenderState = {
+  user: { ids: new Set(), revision: 0, inFlight: false },
+  admin: { ids: new Set(), revision: 0, inFlight: false },
+};
+const supportMessageRetries = {};
+function newSupportMessageId() {
+  return window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+let supportSoundEnabled = localStorage.getItem("vf_support_sound") === "on";
+let supportAudioContext = null;
+function playSupportNotification() {
+  if (!supportSoundEnabled || document.visibilityState !== "visible") return;
+  try {
+    supportAudioContext ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (supportAudioContext.state === "suspended") supportAudioContext.resume();
+    const oscillator = supportAudioContext.createOscillator();
+    const gain = supportAudioContext.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(740, supportAudioContext.currentTime);
+    oscillator.frequency.exponentialRampToValueAtTime(980, supportAudioContext.currentTime + 0.09);
+    gain.gain.setValueAtTime(0.0001, supportAudioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.08, supportAudioContext.currentTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, supportAudioContext.currentTime + 0.18);
+    oscillator.connect(gain);
+    gain.connect(supportAudioContext.destination);
+    oscillator.start();
+    oscillator.stop(supportAudioContext.currentTime + 0.19);
+  } catch {}
+}
+function configureSupportSound() {
+  document.querySelectorAll(".support-sound-toggle").forEach((button) => {
+    const update = () => {
+      button.setAttribute("aria-pressed", String(supportSoundEnabled));
+      button.innerHTML = `${supportSoundEnabled ? "♪" : "♫"}<span>${supportSoundEnabled ? "Sound on" : "Sound off"}</span>`;
+    };
+    button.addEventListener("click", () => {
+      supportSoundEnabled = !supportSoundEnabled;
+      localStorage.setItem("vf_support_sound", supportSoundEnabled ? "on" : "off");
+      if (supportSoundEnabled) {
+        try {
+          supportAudioContext ||= new (window.AudioContext || window.webkitAudioContext)();
+          supportAudioContext.resume();
+        } catch {}
+      }
+      update();
+    });
+    update();
+  });
 }
 function renderSupportMessages(
   containerId,
@@ -3579,8 +3629,44 @@ function renderSupportMessages(
   if (!container) return;
   const nearBottom =
     container.scrollHeight - container.scrollTop - container.clientHeight < 90;
-  container.innerHTML = supportMessageRows(messages, role);
-  if (forceBottom || nearBottom) container.scrollTop = container.scrollHeight;
+  const state = supportChatRenderState[role];
+  const oldIds = [...container.querySelectorAll("[data-message-id]")].map((node) => node.dataset.messageId);
+  const newIds = messages.map((message) => String(message.id || ""));
+  if (oldIds.length === newIds.length && oldIds.every((id, index) => id === newIds[index]) && (oldIds.length > 0 || container.innerHTML.trim())) return;
+  const appendedOnly = oldIds.length <= newIds.length && oldIds.every((id, index) => id === newIds[index]);
+  const incoming = messages.filter((message) => !state.ids.has(String(message.id || "")) && message.senderRole !== role);
+  if (appendedOnly && oldIds.length) {
+    container.insertAdjacentHTML("beforeend", messages.slice(oldIds.length).map((message) => supportMessageRow(message, role)).join(""));
+  } else {
+    const previousTop = container.scrollTop;
+    const anchor = [...container.querySelectorAll("[data-message-id]")].find((node) => node.offsetTop + node.offsetHeight >= container.scrollTop);
+    const anchorId = anchor?.dataset.messageId;
+    const anchorOffset = anchor ? anchor.getBoundingClientRect().top - container.getBoundingClientRect().top : 0;
+    container.innerHTML = supportMessageRows(messages, role);
+    if (!forceBottom && !nearBottom) {
+      const restoredAnchor = [...container.querySelectorAll("[data-message-id]")].find((node) => node.dataset.messageId === anchorId);
+      container.scrollTop = restoredAnchor ? previousTop + restoredAnchor.getBoundingClientRect().top - container.getBoundingClientRect().top - anchorOffset : previousTop;
+    }
+  }
+  state.ids = new Set(newIds);
+  if (forceBottom || nearBottom) {
+    container.querySelector(".support-scroll-latest")?.remove();
+    container.scrollTo({ top: container.scrollHeight, behavior: forceBottom ? "auto" : "smooth" });
+  } else if (incoming.length) {
+    let latest = container.querySelector(".support-scroll-latest");
+    if (!latest) {
+      latest = document.createElement("button");
+      latest.className = "support-scroll-latest";
+      latest.type = "button";
+      latest.textContent = "↓ New messages";
+      latest.addEventListener("click", () => {
+        container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+        latest.remove();
+      });
+      container.append(latest);
+    }
+  }
+  if (!forceBottom && incoming.length) playSupportNotification();
 }
 const supportImageDrafts = {};
 async function prepareSupportImage(file) {
@@ -3667,7 +3753,7 @@ async function support() {
     if (routeVersion !== navigationVersion) return;
     activeSupportConversation = response.conversation;
     shell(
-      `<main class="support-screen"><header class="support-screen-header"><button class="support-back" type="button" onclick="dashboard()" aria-label="Back to dashboard"><span aria-hidden="true">←</span><span>Vault</span></button><span class="support-agent-avatar" aria-hidden="true">OV</span><div class="support-agent-copy"><b>OnchainVault support</b><span>Private conversation · Replies appear here</span></div><span class="support-status"><span></span>Secure chat</span></header><div class="support-messages" id="supportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendSupportMessage(event)"><div class="support-image-preview" id="supportMessageInputImagePreview" hidden></div><label class="sr-only" for="supportMessageInput">Your message</label><textarea id="supportMessageInput" maxlength="2000" rows="1" placeholder="Write a message…"></textarea><input class="sr-only" id="supportMessageInputImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never share passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="supportMessageInputAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="supportSendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button></div></div></form></main>`,
+      `<main class="support-screen"><header class="support-screen-header"><button class="support-back" type="button" onclick="dashboard()" aria-label="Back to dashboard"><span aria-hidden="true">←</span><span>Vault</span></button><span class="support-agent-avatar" aria-hidden="true">OV</span><div class="support-agent-copy"><b>OnchainVault support</b><span>Private conversation · Replies appear here</span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Secure chat</span></header><div class="support-messages" id="supportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendSupportMessage(event)"><div class="support-image-preview" id="supportMessageInputImagePreview" hidden></div><label class="sr-only" for="supportMessageInput">Your message</label><textarea id="supportMessageInput" maxlength="2000" rows="1" placeholder="Write a message…"></textarea><input class="sr-only" id="supportMessageInputImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never share passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="supportMessageInputAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="supportSendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button></div></div></form></main>`,
       "support",
     );
     renderSupportMessages(
@@ -3677,6 +3763,7 @@ async function support() {
       true,
     );
     configureSupportComposer("supportMessageInput", "supportSendButton");
+    configureSupportSound();
     refreshSupportBadges();
     supportChatTimer = setInterval(refreshSupportConversation, 8000);
   } catch (error) {
@@ -3690,8 +3777,13 @@ async function support() {
 }
 async function refreshSupportConversation() {
   if (!document.getElementById("supportMessages")) return;
+  const state = supportChatRenderState.user;
+  if (state.inFlight) return;
+  state.inFlight = true;
+  const revision = state.revision;
   try {
     const response = await api("/api/support/conversation");
+    if (revision !== state.revision || !document.getElementById("supportMessages")) return;
     activeSupportConversation = response.conversation;
     renderSupportMessages(
       "supportMessages",
@@ -3699,7 +3791,7 @@ async function refreshSupportConversation() {
       "user",
     );
     refreshSupportBadges();
-  } catch {}
+  } catch {} finally { state.inFlight = false; }
 }
 async function sendSupportMessage(event) {
   event.preventDefault();
@@ -3708,14 +3800,20 @@ async function sendSupportMessage(event) {
   const text = input.value.trim();
   const image = supportImageDrafts.supportMessageInput;
   if (!text && !image) return;
+  const retryPayload = JSON.stringify({ text, image });
+  if (!supportMessageRetries.supportMessageInput || supportMessageRetries.supportMessageInput.payload !== retryPayload)
+    supportMessageRetries.supportMessageInput = { id: newSupportMessageId(), payload: retryPayload };
+  const clientMessageId = supportMessageRetries.supportMessageInput.id;
   button.disabled = true;
   button.textContent = "Sending…";
   try {
     const response = await api("/api/support/messages", {
       method: "POST",
-      body: JSON.stringify({ text, ...(image ? { image } : {}) }),
+      body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }),
     });
+    supportChatRenderState.user.revision += 1;
     activeSupportConversation = response.conversation;
+    delete supportMessageRetries.supportMessageInput;
     input.value = "";
     delete supportImageDrafts.supportMessageInput;
     const preview = document.getElementById("supportMessageInputImagePreview");
@@ -5592,7 +5690,7 @@ async function openAdminSupport(id) {
     document.getElementById("adminSupportModal")?.remove();
     document.body.insertAdjacentHTML(
       "beforeend",
-      `<div class="modal-bg support-admin-fullscreen-bg" id="adminSupportModal"><section class="modal support-admin-modal support-admin-fullscreen" role="dialog" aria-modal="true" aria-labelledby="adminSupportTitle"><header class="support-screen-header"><button class="support-back" type="button" onclick="closeAdminSupport()" aria-label="Back to support inbox"><span aria-hidden="true">←</span><span>Inbox</span></button><span class="support-agent-avatar" aria-hidden="true">${escapeHtml(initials(response.user.name))}</span><div class="support-agent-copy"><b id="adminSupportTitle">${escapeHtml(response.user.name)}</b><span>${escapeHtml(response.user.email)} · Customer conversation</span></div><span class="support-status"><span></span>Private chat</span></header><div class="support-messages admin-support-messages" id="adminSupportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendAdminSupportReply(event)"><div class="support-image-preview" id="adminSupportReplyImagePreview" hidden></div><label class="sr-only" for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="2000" rows="1" placeholder="Write a reply…"></textarea><input class="sr-only" id="adminSupportReplyImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never request passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="adminSupportReplyAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="adminSupportSend" type="submit" disabled>Send reply <span aria-hidden="true">↗</span></button></div></div></form></section></div>`,
+      `<div class="modal-bg support-admin-fullscreen-bg" id="adminSupportModal"><section class="modal support-admin-modal support-admin-fullscreen" role="dialog" aria-modal="true" aria-labelledby="adminSupportTitle"><header class="support-screen-header"><button class="support-back" type="button" onclick="closeAdminSupport()" aria-label="Back to support inbox"><span aria-hidden="true">←</span><span>Inbox</span></button><span class="support-agent-avatar" aria-hidden="true">${escapeHtml(initials(response.user.name))}</span><div class="support-agent-copy"><b id="adminSupportTitle">${escapeHtml(response.user.name)}</b><span>${escapeHtml(response.user.email)} · Customer conversation</span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Private chat</span></header><div class="support-messages admin-support-messages" id="adminSupportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendAdminSupportReply(event)"><div class="support-image-preview" id="adminSupportReplyImagePreview" hidden></div><label class="sr-only" for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="2000" rows="1" placeholder="Write a reply…"></textarea><input class="sr-only" id="adminSupportReplyImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never request passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="adminSupportReplyAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="adminSupportSend" type="submit" disabled>Send reply <span aria-hidden="true">↗</span></button></div></div></form></section></div>`,
     );
     renderSupportMessages(
       "adminSupportMessages",
@@ -5601,6 +5699,7 @@ async function openAdminSupport(id) {
       true,
     );
     configureSupportComposer("adminSupportReply", "adminSupportSend");
+    configureSupportSound();
     refreshSupportBadges();
     if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
     adminSupportChatTimer = setInterval(refreshAdminSupportChat, 8000);
@@ -5615,17 +5714,22 @@ async function refreshAdminSupportChat() {
     !document.getElementById("adminSupportMessages")
   )
     return;
+  const state = supportChatRenderState.admin;
+  if (state.inFlight) return;
+  state.inFlight = true;
+  const revision = state.revision;
   try {
     const response = await api(
       `/api/admin/support/${encodeURIComponent(adminSupportConversationId)}`,
     );
+    if (revision !== state.revision || !document.getElementById("adminSupportMessages")) return;
     renderSupportMessages(
       "adminSupportMessages",
       response.conversation.messages,
       "admin",
     );
     refreshSupportBadges();
-  } catch {}
+  } catch {} finally { state.inFlight = false; }
 }
 function closeAdminSupport() {
   document.getElementById("adminSupportModal")?.remove();
@@ -5641,13 +5745,19 @@ async function sendAdminSupportReply(event) {
   const text = input.value.trim();
   const image = supportImageDrafts.adminSupportReply;
   if (!text && !image) return;
+  const retryPayload = JSON.stringify({ text, image });
+  if (!supportMessageRetries.adminSupportReply || supportMessageRetries.adminSupportReply.payload !== retryPayload)
+    supportMessageRetries.adminSupportReply = { id: newSupportMessageId(), payload: retryPayload };
+  const clientMessageId = supportMessageRetries.adminSupportReply.id;
   button.disabled = true;
   button.textContent = "Sending…";
   try {
     const response = await api(
       `/api/admin/support/${encodeURIComponent(adminSupportConversationId)}/messages`,
-      { method: "POST", body: JSON.stringify({ text, ...(image ? { image } : {}) }) },
+      { method: "POST", body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }) },
     );
+    supportChatRenderState.admin.revision += 1;
+    delete supportMessageRetries.adminSupportReply;
     input.value = "";
     delete supportImageDrafts.adminSupportReply;
     const preview = document.getElementById("adminSupportReplyImagePreview");

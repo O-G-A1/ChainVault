@@ -2445,7 +2445,7 @@ nav {
 .support-agent-copy > span { overflow: hidden; color: #929bad; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .support-screen .support-status { flex: 0 0 auto; padding: 8px 10px; font-size: 11px; }
 .support-screen .support-status > span { flex: 0 0 8px; }
-.support-screen .support-messages { width: min(100%, 1050px); min-width: 0; justify-self: center; gap: 14px; padding: 28px clamp(16px, 5vw, 56px); }
+.support-screen .support-messages { position: relative; width: min(100%, 1050px); min-width: 0; justify-self: center; gap: 14px; padding: 28px clamp(16px, 5vw, 56px); scroll-behavior: smooth; scrollbar-gutter: stable; }
 .support-screen .support-message { max-width: min(76%, 680px); padding: 13px 16px; border-radius: 17px 17px 17px 6px; box-shadow: 0 8px 24px #00000016; }
 .support-screen .support-message.mine { border-radius: 17px 17px 6px 17px; }
 .support-screen .support-message p { font-size: 14px; }
@@ -2463,8 +2463,14 @@ nav {
 .support-image-preview img { width: 48px; height: 48px; flex: 0 0 48px; object-fit: cover; border-radius: 8px; }
 .support-image-preview span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .support-image-preview button { width: 30px; height: 30px; flex: 0 0 30px; margin-left: auto; border-radius: 8px; color: #d8dced; background: #242b3a; font-size: 20px; }
-.support-image-link { display: block; max-width: 100%; margin: 6px 0; }
+.support-image-wrap { width: fit-content; max-width: 100%; margin: 6px 0; }
+.support-image-link { display: block; max-width: 100%; }
 .support-message-image { display: block; width: auto; max-width: min(100%, 480px); max-height: 360px; object-fit: contain; border-radius: 10px; }
+.support-image-download { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; color: #c4baff; font-size: 11px; text-decoration: none; }
+.support-image-download:hover { color: #fff; text-decoration: underline; }
+.support-scroll-latest { position: sticky; bottom: 8px; z-index: 2; align-self: center; margin-top: auto; padding: 9px 14px; border: 1px solid #6758b8; border-radius: 999px; color: #f5f2ff; background: #30294c; box-shadow: 0 5px 18px #0008; font-size: 12px; }
+.support-sound-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: 0 0 auto; min-height: 34px; padding: 0 9px; border: 1px solid #35394b; border-radius: 999px; color: #bfc6d5; background: #171d2b; font-size: 11px; white-space: nowrap; }
+.support-sound-toggle[aria-pressed="true"] { border-color: #3b6b53; color: #a6ebc4; background: #14241d; }
 .support-error-screen { align-content: start; }
 .support-error-screen > .card { width: min(600px, calc(100% - 32px)); margin: 30px auto; }
 .support-chat { display: grid; grid-template-rows: auto minmax(280px, 1fr) auto; gap: 0; width: min(900px, 100%); min-height: min(700px, calc(100dvh - 170px)); margin: 0 auto; padding: 0; overflow: hidden; border-color: #30384a; }
@@ -2600,6 +2606,8 @@ nav {
   .support-agent-copy b { font-size: 13px; }
   .support-agent-copy > span { font-size: 10px; }
   .support-screen .support-status { gap: 7px; padding: 7px 8px; font-size: 10px; }
+  .support-screen .support-sound-toggle { width: 34px; padding: 0; font-size: 16px; }
+  .support-screen .support-sound-toggle > span { display: none; }
   .support-screen .support-messages { padding: 18px 14px; }
   .support-screen .support-message { max-width: 88%; padding: 11px 13px; }
   .support-screen-composer { padding: 12px 14px max(14px, env(safe-area-inset-bottom)); }

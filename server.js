@@ -21,6 +21,28 @@ const SESSION_IDLE_MS = 60 * 60 * 1000;
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
+// Support requests all update the shared application document. Keep concurrent
+// polls and sends in order within this process so an older snapshot cannot
+// overwrite a newly saved chat message.
+let supportRequestTail = Promise.resolve();
+app.use((req, res, next) => {
+  if (!/^\/api\/(?:admin\/)?support(?:\/|$)/.test(req.path)) return next();
+  const previous = supportRequestTail;
+  let release;
+  supportRequestTail = new Promise((resolve) => { release = resolve; });
+  previous.then(() => {
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      release();
+    };
+    res.once("finish", done);
+    res.once("close", done);
+    try { next(); } catch (error) { done(); next(error); }
+  });
+});
+
 // Salted hashes keep raw passwords out of storage. Legacy demo hashes are only
 // accepted once, then replaced with a salted hash at the next successful login.
 const hash = (password, salt = crypto.randomBytes(16).toString("hex")) =>
@@ -1513,6 +1535,7 @@ app.get("/api/support/conversation", requireUser, async (req, res) => {
     }
   });
   if (changed) await write(data);
+  res.set("Cache-Control", "no-store");
   res.json({ conversation });
 });
 app.post("/api/support/messages", requireUser, async (req, res) => {
@@ -1541,8 +1564,13 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
     };
     data.supportConversations.push(conversation);
   }
+  const messageId = /^[a-z0-9-]{16,80}$/i.test(req.body.clientMessageId || "")
+    ? req.body.clientMessageId
+    : id();
+  if (conversation.messages.some((message) => message.id === messageId && message.senderId === user.id))
+    return res.json({ conversation });
   conversation.messages.push({
-    id: id(),
+    id: messageId,
     senderId: user.id,
     senderRole: "user",
     senderName: user.name,
@@ -1605,6 +1633,7 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
   });
   if (changed) await write(data);
   const user = data.users.find((entry) => entry.id === conversation.userId);
+  res.set("Cache-Control", "no-store");
   res.json({
     conversation,
     user: user
@@ -1628,9 +1657,14 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
   if (!conversation)
     return res.status(404).json({ error: "Support conversation not found." });
   const admin = data.users.find((entry) => entry.id === req.userId);
+  const messageId = /^[a-z0-9-]{16,80}$/i.test(req.body.clientMessageId || "")
+    ? req.body.clientMessageId
+    : id();
+  if (conversation.messages.some((message) => message.id === messageId && message.senderId === admin.id))
+    return res.json({ conversation });
   const now = new Date().toISOString();
   conversation.messages.push({
-    id: id(),
+    id: messageId,
     senderId: admin.id,
     senderRole: "admin",
     senderName: admin.name,
