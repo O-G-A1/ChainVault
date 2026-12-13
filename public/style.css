@@ -1212,6 +1212,8 @@ nav {
   font-size: 14px;
   font-weight: 600;
 }
+.install-app-button--hero { display: none; }
+.landing .install-app-button--nav { min-height: 42px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
 .install-app-button:hover {
   border-color: #8d79ff;
   background: #8d79ff18;
@@ -1923,6 +1925,8 @@ nav {
   .market-section { padding: 38px 0; }
 }
 @media (max-width: 720px) {
+  .install-app-button--nav { display: none; }
+  .install-app-button--hero { display: inline-flex; }
   .landing .nav-controls { gap: 8px; }
   .landing .nav-toggle { display: grid; width: clamp(38px, 6vw, 42px); height: clamp(38px, 6vw, 42px); border-radius: 11px; }
   .landing .language-picker { min-height: 42px; gap: 4px; padding-inline: 7px; }
