@@ -2664,6 +2664,10 @@ nav {
     -webkit-backdrop-filter: blur(18px);
     backdrop-filter: blur(18px);
   }
+  #earnTab ~ button:nth-of-type(3) { grid-column: 2; }
+  #earnTab ~ button:nth-of-type(4) { grid-column: 4; }
+  #earnTab ~ button:nth-of-type(5) { grid-column: 5; }
+  #earnTab ~ button:nth-of-type(6) { grid-column: 6; }
   .menu button,
   .menu button[onclick="walletModal('receive')"] {
     position: relative;
@@ -2696,6 +2700,47 @@ nav {
     color: #c7bdff;
     background: transparent;
   }
+  #earnTab,
+  #earnTab.active,
+  #earnTab.active:hover {
+    position: absolute;
+    top: -18px;
+    left: 50%;
+    display: flex;
+    width: 58px;
+    height: 58px;
+    min-height: 58px;
+    padding: 0;
+    transform: translateX(-50%);
+    border: 1px solid #ad9fff;
+    border-radius: 50%;
+    color: #fff;
+    background: linear-gradient(145deg, #9b87ff, #7059ef);
+    box-shadow: 0 7px 22px #715de966, 0 0 0 5px #0d111b;
+  }
+  #earnTab:hover { background: linear-gradient(145deg, #aa9aff, #806bf8); }
+  #earnTab .menu-icon,
+  #earnTab.active .menu-icon {
+    width: 32px;
+    height: 32px;
+    color: #fff;
+    background: transparent;
+    font-size: 33px;
+    font-weight: 300;
+    line-height: 1;
+  }
+  #earnTab .menu-label {
+    position: absolute;
+    top: 59px;
+    left: 50%;
+    width: max-content;
+    max-width: 70px;
+    transform: translateX(-50%);
+    color: #c7bdff;
+    font-size: 9px;
+  }
+  #earnTab.nav-loading::after,
+  #earnTab.nav-loaded::after { display: none; }
   .menu button.active::after { display: none; }
   .menu-icon {
     display: grid;

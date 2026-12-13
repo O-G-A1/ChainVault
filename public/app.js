@@ -3485,7 +3485,7 @@ function shell(body, tab = "dashboard") {
     navButton("Overview", "◈", "dashboard()", tab === "dashboard"),
     navButton(
       "Earn",
-      "✦",
+      "+",
       "earn()",
       tab === "earn",
       "earnTab",
