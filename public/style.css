@@ -1853,9 +1853,16 @@ nav {
 .hero h1 span,
 .hero h1 em { display: block; }
 .hero p { max-width: 490px; margin: 0; color: #a5aabd; font-size: 17px; line-height: 1.75; }
-.hero-actions { gap: 20px; margin-top: 30px; }
+.hero-actions { gap: 12px 18px; margin-top: 30px; flex-wrap: wrap; }
+.hero-secondary-actions {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
 .hero-actions .primary { min-height: 54px; margin: 0; padding: 0 22px; border-radius: 12px; }
 .hero-actions .text-button { min-height: 48px; }
+.install-app-button { white-space: nowrap; }
 .hero-proof { gap: 12px 22px; margin-top: 25px; color: #adb3c2; font-size: 12px; }
 .wallet-preview {
   width: 100%;
@@ -1902,7 +1909,7 @@ nav {
   .hero p { font-size: 15px; line-height: 1.7; }
   .hero-actions { align-items: stretch; flex-direction: column; gap: 7px; margin-top: 22px; }
   .hero-actions .primary { width: 100%; min-height: 50px; }
-  .hero-secondary-actions { align-items: stretch; }
+  .hero-secondary-actions { flex-direction: column; align-items: stretch; gap: 2px; }
   .hero-actions .text-button { align-self: center; min-height: 42px; padding: 8px 12px; }
   .install-app-button { justify-content: center; width: 100%; }
   .hero-proof { gap: 9px 16px; margin-top: 18px; font-size: 11px; }
