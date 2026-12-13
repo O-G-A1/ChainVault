@@ -3483,6 +3483,7 @@ function shell(body, tab = "dashboard") {
     `<button${id ? ` id="${id}"` : ""} class="${isActive ? "active " : ""}${extra}" onclick="${action}" aria-label="${label}"${isActive ? ' aria-current="page"' : ""}><span class="menu-icon" aria-hidden="true">${icon}</span><span class="menu-label">${label}</span>${id === "adminTab" ? '<span class="nav-badge" id="adminSupportBadge" hidden></span>' : ""}${id === "supportTab" ? '<span class="nav-badge" id="supportUnreadBadge" hidden></span>' : ""}</button>`;
   const menu = [
     navButton("Overview", "◈", "dashboard()", tab === "dashboard"),
+    navButton("Activity", "⇄", "activity()", tab === "activity"),
     navButton(
       "Earn",
       "+",
@@ -3491,8 +3492,6 @@ function shell(body, tab = "dashboard") {
       "earnTab",
       pendingNavTransition?.tab === "earn" ? "nav-loading" : "",
     ),
-    navButton("Activity", "⇄", "activity()", tab === "activity"),
-    navButton("Swap", "⟳", "walletModal('swap')"),
     navButton("Add funds", "＋", "walletModal('receive')"),
     me.role === "admin"
       ? navButton(
