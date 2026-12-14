@@ -2029,7 +2029,15 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
     "change",
     "verified",
     "withdrawalLimit",
+    "withdrawalLimitMessage",
   ];
+  if (
+    typeof req.body.withdrawalLimitMessage === "string" &&
+    req.body.withdrawalLimitMessage.trim().length > 250
+  )
+    return res
+      .status(400)
+      .json({ error: "Withdrawal message must be 250 characters or fewer." });
   allowed.forEach((key) => {
     if (req.body[key] === undefined) return;
     if (key === "withdrawalLimit") {
@@ -2038,6 +2046,11 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
         parsed === null || parsed === "" || Number(parsed) <= 0
           ? null
           : Number(parsed);
+      return;
+    }
+    if (key === "withdrawalLimitMessage") {
+      const message = typeof req.body[key] === "string" ? req.body[key].trim() : "";
+      user[key] = message;
       return;
     }
     user[key] =
@@ -2596,7 +2609,10 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     balanceValueUsd < Number(user.withdrawalLimit)
   )
     return res.status(400).json({
-      error: `Your total balance must reach ${moneyValue(Number(user.withdrawalLimit))} before withdrawal is allowed.`,
+      error:
+        (typeof user.withdrawalLimitMessage === "string" &&
+        user.withdrawalLimitMessage.trim()) ||
+        `Your total balance must reach ${moneyValue(Number(user.withdrawalLimit))} before withdrawal is allowed.`,
     });
   const request = {
     id: id(),
