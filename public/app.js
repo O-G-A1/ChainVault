@@ -3932,8 +3932,9 @@ function assetRows() {
     .map((asset) => {
       const [icon, name, cls] = meta[asset.symbol] || ["•", asset.symbol, ""];
       const market = marketPricesReady ? livePrices[asset.symbol] : null;
+      const changeClass = market?.change < 0 ? "negative" : "positive";
       const priceText = Number.isFinite(market?.usd)
-        ? `Current value: ${money(market.usd)} · ${market.change.toFixed(2)}% (24h)`
+        ? `Current value: ${money(market.usd)} · <span class="asset-change ${changeClass}">${market.change.toFixed(2)}%</span> (24h)`
         : "Current price unavailable";
       const holdingValue = Number.isFinite(market?.usd)
         ? money(asset.amount * market.usd)
@@ -3961,7 +3962,8 @@ async function refreshLivePrices() {
     paperMarketDataFresh = true;
     document.querySelectorAll(".live-price").forEach((element) => {
       const market = livePrices[element.dataset.symbol];
-      element.textContent = `Current value: ${money(market.usd)} · ${market.change.toFixed(2)}% (24h)`;
+      const changeClass = market.change < 0 ? "negative" : "positive";
+      element.innerHTML = `Current value: ${money(market.usd)} · <span class="asset-change ${changeClass}">${market.change.toFixed(2)}%</span> (24h)`;
     });
     document.querySelectorAll(".holding-value").forEach((element) => {
       element.textContent = money(

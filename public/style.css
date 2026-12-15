@@ -641,6 +641,8 @@ nav {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.asset-change.positive { color: var(--green); }
+.asset-change.negative { color: #ff737d; }
 .tx-left > .token {
   box-sizing: border-box;
   flex: 0 0 34px;
