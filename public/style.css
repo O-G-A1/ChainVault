@@ -2392,9 +2392,13 @@ nav {
 @media (max-width: 520px) {
   .asset {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 35%);
+    grid-template-columns: minmax(0, 1fr) max-content;
     align-items: start;
     gap: 9px;
+  }
+  .asset > .holding-value {
+    max-width: none;
+    white-space: nowrap;
   }
   .asset-left {
     width: 100%;
