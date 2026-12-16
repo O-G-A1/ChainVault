@@ -765,6 +765,9 @@ nav {
   padding: 15px 12px;
   border-top: 1px solid var(--line);
 }
+.admin-last-login {
+  white-space: nowrap;
+}
 .status {
   font-size: 12px;
   padding: 5px 8px;

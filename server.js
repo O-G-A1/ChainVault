@@ -1316,6 +1316,7 @@ app.post("/api/auth/login", async (req, res) => {
     return res.status(401).json({ error: "Incorrect email or password." });
   if (!user.password.includes(":")) user.password = hash(req.body.password);
   if (!Array.isArray(user.stakes)) user.stakes = [];
+  user.lastLoginAt = new Date().toISOString();
   const market = await currentMarketPrices();
   processMaturedStakes(user, market);
   processMaturedAiTradeRewards(user, market);
@@ -1794,7 +1795,12 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
   );
   const changed = syncStoredUserBalances(data) || legacyCreditsChanged;
   if (changed) await write(data);
-  res.json(data.users.map((user) => publicUser(user)));
+  res.json(
+    data.users.map((user) => ({
+      ...publicUser(user),
+      lastLoginAt: user.lastLoginAt || null,
+    })),
+  );
 });
 app.get("/api/admin/users/:id/earn-trades", requireAdmin, async (req, res) => {
   const data = await read();
