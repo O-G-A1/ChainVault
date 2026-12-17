@@ -2452,7 +2452,8 @@ nav {
 .support-agent-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .support-agent-copy b { overflow: hidden; color: #f2f3f8; font: 600 14px "Space Grotesk"; text-overflow: ellipsis; white-space: nowrap; }
 .support-agent-copy > span { overflow: hidden; color: #929bad; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.support-agent-copy > .support-typing-indicator { color: #a6ebc4; font-size: 11px; }
+.support-typing-indicator { align-self: flex-start; padding: 8px 12px; border: 1px solid #2d493c; border-radius: 13px 13px 13px 4px; color: #a6ebc4; background: #14241d; font-size: 12px; }
+.support-typing-indicator[hidden] { display: none; }
 .support-screen .support-status { flex: 0 0 auto; padding: 8px 10px; font-size: 11px; }
 .support-screen .support-status > span { flex: 0 0 8px; }
 .support-screen .support-messages { position: relative; width: min(100%, 1050px); min-width: 0; justify-self: center; gap: 14px; padding: 28px clamp(16px, 5vw, 56px); scroll-behavior: smooth; scrollbar-gutter: stable; }

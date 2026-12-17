@@ -3586,8 +3586,8 @@ function supportMessageRow(message, role) {
       return `<article class="support-message ${mine ? "mine" : "theirs"}${deleted ? " deleted" : ""}" data-message-id="${escapeHtml(message.id || "")}"><div class="support-message-meta"><b>${sender}</b><time>${timestamp}</time>${edited}${receipt}${actions}</div>${image}${body}</article>`;
 }
 const supportChatRenderState = {
-  user: { ids: new Set(), revision: 0, inFlight: false, snapshot: "" },
-  admin: { ids: new Set(), revision: 0, inFlight: false, snapshot: "" },
+  user: { ids: new Set(), revision: 0, inFlight: false, snapshot: "", pending: new Map() },
+  admin: { ids: new Set(), revision: 0, inFlight: false, snapshot: "", pending: new Map() },
 };
 const supportMessageRetries = {};
 function newSupportMessageId() {
@@ -3727,6 +3727,12 @@ function renderSupportMessages(
   const nearBottom =
     container.scrollHeight - container.scrollTop - container.clientHeight < 90;
   const state = supportChatRenderState[role];
+  messages = [...messages];
+  const serverIds = new Set(messages.map((message) => String(message.id || "")));
+  for (const pending of state.pending.values()) {
+    if (!serverIds.has(String(pending.id))) messages.push(pending);
+  }
+  const typingIndicator = container.querySelector(".support-typing-indicator");
   const oldIds = [...container.querySelectorAll("[data-message-id]")].map((node) => node.dataset.messageId);
   const newIds = messages.map((message) => String(message.id || ""));
   const snapshot = JSON.stringify(messages.map((message) => [
@@ -3754,6 +3760,7 @@ function renderSupportMessages(
       container.scrollTop = restoredAnchor ? previousTop + restoredAnchor.getBoundingClientRect().top - container.getBoundingClientRect().top - anchorOffset : previousTop;
     }
   }
+  if (typingIndicator) container.append(typingIndicator);
   state.ids = new Set(newIds);
   state.snapshot = snapshot;
   if (forceBottom || nearBottom) {
@@ -3862,7 +3869,7 @@ async function support() {
     if (routeVersion !== navigationVersion) return;
     activeSupportConversation = response.conversation;
     shell(
-      `<main class="support-screen"><header class="support-screen-header"><button class="support-back" type="button" onclick="dashboard()" aria-label="Back to dashboard"><span aria-hidden="true">←</span><span>Vault</span></button><span class="support-agent-avatar" aria-hidden="true">OV</span><div class="support-agent-copy"><b>OnchainVault support</b><span>Private conversation · Replies appear here</span><span class="support-typing-indicator" id="supportTypingIndicator" hidden></span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Secure chat</span></header><div class="support-messages" id="supportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendSupportMessage(event)"><div class="support-image-preview" id="supportMessageInputImagePreview" hidden></div><label class="sr-only" for="supportMessageInput">Your message</label><textarea id="supportMessageInput" maxlength="2000" rows="1" placeholder="Write a message…"></textarea><input class="sr-only" id="supportMessageInputImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never share passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="supportMessageInputAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="supportSendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button></div></div></form></main>`,
+      `<main class="support-screen"><header class="support-screen-header"><button class="support-back" type="button" onclick="dashboard()" aria-label="Back to dashboard"><span aria-hidden="true">←</span><span>Vault</span></button><span class="support-agent-avatar" aria-hidden="true">OV</span><div class="support-agent-copy"><b>OnchainVault support</b><span>Private conversation · Replies appear here</span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Secure chat</span></header><div class="support-messages" id="supportMessages" aria-live="polite"><div class="support-typing-indicator" id="supportTypingIndicator" hidden></div></div><form class="support-composer support-screen-composer" onsubmit="sendSupportMessage(event)"><div class="support-image-preview" id="supportMessageInputImagePreview" hidden></div><label class="sr-only" for="supportMessageInput">Your message</label><textarea id="supportMessageInput" maxlength="2000" rows="1" placeholder="Write a message…"></textarea><input class="sr-only" id="supportMessageInputImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never share passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="supportMessageInputAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="supportSendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button></div></div></form></main>`,
       "support",
     );
     updateSupportTypingIndicator("user", response.typing);
@@ -3913,9 +3920,15 @@ async function sendSupportMessage(event) {
   if (!text && !image) return;
   clearSupportTyping("user");
   const retryPayload = JSON.stringify({ text, image });
+  if (supportMessageRetries.supportMessageInput && supportMessageRetries.supportMessageInput.payload !== retryPayload) {
+    supportChatRenderState.user.pending.delete(supportMessageRetries.supportMessageInput.id);
+  }
   if (!supportMessageRetries.supportMessageInput || supportMessageRetries.supportMessageInput.payload !== retryPayload)
     supportMessageRetries.supportMessageInput = { id: newSupportMessageId(), payload: retryPayload };
   const clientMessageId = supportMessageRetries.supportMessageInput.id;
+  const optimisticMessage = { id: clientMessageId, senderId: me.id, senderRole: "user", senderName: me.name, text, ...(image ? { image } : {}), createdAt: new Date().toISOString(), readByAdmin: false, readByUser: true };
+  supportChatRenderState.user.pending.set(clientMessageId, optimisticMessage);
+  renderSupportMessages("supportMessages", activeSupportConversation?.messages || [], "user", true);
   button.disabled = true;
   button.textContent = "Sending…";
   try {
@@ -3925,6 +3938,7 @@ async function sendSupportMessage(event) {
     });
     supportChatRenderState.user.revision += 1;
     activeSupportConversation = response.conversation;
+    supportChatRenderState.user.pending.delete(clientMessageId);
     delete supportMessageRetries.supportMessageInput;
     input.value = "";
     delete supportImageDrafts.supportMessageInput;
@@ -5806,7 +5820,7 @@ async function openAdminSupport(id) {
     document.getElementById("adminSupportModal")?.remove();
     document.body.insertAdjacentHTML(
       "beforeend",
-      `<div class="modal-bg support-admin-fullscreen-bg" id="adminSupportModal"><section class="modal support-admin-modal support-admin-fullscreen" role="dialog" aria-modal="true" aria-labelledby="adminSupportTitle"><header class="support-screen-header"><button class="support-back" type="button" onclick="closeAdminSupport()" aria-label="Back to support inbox"><span aria-hidden="true">←</span><span>Inbox</span></button><span class="support-agent-avatar" aria-hidden="true">${escapeHtml(initials(response.user.name))}</span><div class="support-agent-copy"><b id="adminSupportTitle">${escapeHtml(response.user.name)}</b><span>${escapeHtml(response.user.email)} · Customer conversation</span><span class="support-typing-indicator" id="supportTypingIndicator" hidden></span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Private chat</span></header><div class="support-messages admin-support-messages" id="adminSupportMessages" aria-live="polite"></div><form class="support-composer support-screen-composer" onsubmit="sendAdminSupportReply(event)"><div class="support-image-preview" id="adminSupportReplyImagePreview" hidden></div><label class="sr-only" for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="2000" rows="1" placeholder="Write a reply…"></textarea><input class="sr-only" id="adminSupportReplyImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never request passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="adminSupportReplyAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="adminSupportSend" type="submit" disabled>Send reply <span aria-hidden="true">↗</span></button></div></div></form></section></div>`,
+      `<div class="modal-bg support-admin-fullscreen-bg" id="adminSupportModal"><section class="modal support-admin-modal support-admin-fullscreen" role="dialog" aria-modal="true" aria-labelledby="adminSupportTitle"><header class="support-screen-header"><button class="support-back" type="button" onclick="closeAdminSupport()" aria-label="Back to support inbox"><span aria-hidden="true">←</span><span>Inbox</span></button><span class="support-agent-avatar" aria-hidden="true">${escapeHtml(initials(response.user.name))}</span><div class="support-agent-copy"><b id="adminSupportTitle">${escapeHtml(response.user.name)}</b><span>${escapeHtml(response.user.email)} · Customer conversation</span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Private chat</span></header><div class="support-messages admin-support-messages" id="adminSupportMessages" aria-live="polite"><div class="support-typing-indicator" id="supportTypingIndicator" hidden></div></div><form class="support-composer support-screen-composer" onsubmit="sendAdminSupportReply(event)"><div class="support-image-preview" id="adminSupportReplyImagePreview" hidden></div><label class="sr-only" for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="2000" rows="1" placeholder="Write a reply…"></textarea><input class="sr-only" id="adminSupportReplyImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never request passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="adminSupportReplyAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="adminSupportSend" type="submit" disabled>Send reply <span aria-hidden="true">↗</span></button></div></div></form></section></div>`,
     );
     updateSupportTypingIndicator("admin", response.typing);
     renderSupportMessages(
