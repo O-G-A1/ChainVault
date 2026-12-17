@@ -105,9 +105,17 @@ function recordActivity() {
 for (const eventName of ["pointerdown", "keydown", "touchstart", "scroll"]) {
   window.addEventListener(eventName, recordActivity, { passive: true });
 }
-window.addEventListener("focus", checkIdleSession);
+window.addEventListener("focus", () => {
+  checkIdleSession();
+  if (document.getElementById("supportMessages")) refreshSupportConversation();
+  if (document.getElementById("adminSupportMessages")) refreshAdminSupportChat();
+});
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") checkIdleSession();
+  if (document.visibilityState === "visible") {
+    checkIdleSession();
+    if (document.getElementById("supportMessages")) refreshSupportConversation();
+    if (document.getElementById("adminSupportMessages")) refreshAdminSupportChat();
+  }
 });
 window.setInterval(checkIdleSession, 15_000);
 const api = async (url, options = {}) => {
@@ -3867,7 +3875,7 @@ async function support() {
     configureSupportComposer("supportMessageInput", "supportSendButton");
     configureSupportSound();
     refreshSupportBadges();
-    supportChatTimer = setInterval(refreshSupportConversation, 3000);
+    supportChatTimer = setInterval(refreshSupportConversation, 1000);
   } catch (error) {
     if (routeVersion !== navigationVersion) return;
     shell(
@@ -3878,7 +3886,7 @@ async function support() {
   await finishNavTransition("support");
 }
 async function refreshSupportConversation() {
-  if (!document.getElementById("supportMessages")) return;
+  if (document.visibilityState !== "visible" || !document.getElementById("supportMessages")) return;
   const state = supportChatRenderState.user;
   if (state.inFlight) return;
   state.inFlight = true;
@@ -5811,7 +5819,7 @@ async function openAdminSupport(id) {
     configureSupportSound();
     refreshSupportBadges();
     if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
-    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 3000);
+    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 1000);
     refreshAdminSupportInbox();
   } catch (error) {
     showNotice(error.message);
@@ -5819,6 +5827,7 @@ async function openAdminSupport(id) {
 }
 async function refreshAdminSupportChat() {
   if (
+    document.visibilityState !== "visible" ||
     !adminSupportConversationId ||
     !document.getElementById("adminSupportMessages")
   )
