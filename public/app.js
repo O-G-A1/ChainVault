@@ -5797,7 +5797,7 @@ function adminSupportInbox(conversations) {
             hour: "numeric",
             minute: "2-digit",
           });
-          return `<article class="support-inbox-row"><div class="support-inbox-person"><span class="support-avatar">${escapeHtml(initials(conversation.user.name))}</span><div><b>${escapeHtml(conversation.user.name)}</b><span>${escapeHtml(conversation.user.email)} · ${escapeHtml(updated)}</span></div></div><p>${escapeHtml(preview)}</p><button class="outline" onclick="openAdminSupport('${conversation.id}')">${conversation.unreadCount ? `<span class="inbox-unread">${conversation.unreadCount} new</span>` : "Open chat"} <span aria-hidden="true">→</span></button></article>`;
+          return `<article class="support-inbox-row"><div class="support-inbox-person"><span class="support-avatar">${escapeHtml(initials(conversation.user.name))}</span><div><b>${escapeHtml(conversation.user.name)}</b><span>${escapeHtml(conversation.user.email)} · ${escapeHtml(updated)}</span></div></div><p>${escapeHtml(preview)}</p><div class="support-inbox-actions"><button class="outline" onclick="openAdminSupport('${conversation.id}')">${conversation.unreadCount ? `<span class="inbox-unread">${conversation.unreadCount} new</span>` : "Open chat"} <span aria-hidden="true">→</span></button><button class="danger" onclick="deleteAdminSupportConversation('${conversation.id}')">Delete</button></div></article>`;
         })
         .join("")
     : '<p class="support-inbox-empty">No support conversations yet. New customer messages will appear here.</p>';
@@ -5811,6 +5811,18 @@ async function refreshAdminSupportInbox() {
     if (inbox) inbox.outerHTML = adminSupportInbox(conversations);
     refreshSupportBadges();
   } catch {}
+}
+async function deleteAdminSupportConversation(id) {
+  if (!(await confirmInApp("Delete this entire support conversation and its messages?", "Delete conversation", "Delete conversation", "Cancel"))) return;
+  try {
+    await api(`/api/admin/support/${encodeURIComponent(id)}`, { method: "DELETE" });
+    const conversations = await api("/api/admin/support");
+    const inbox = document.getElementById("adminSupportInbox");
+    if (inbox) inbox.outerHTML = adminSupportInbox(conversations);
+    refreshSupportBadges();
+  } catch (error) {
+    showNotice(error.message, "Conversation could not be deleted");
+  }
 }
 async function openAdminSupport(id) {
   if (adminSupportConversationId && adminSupportConversationId !== id) clearSupportTyping("admin");

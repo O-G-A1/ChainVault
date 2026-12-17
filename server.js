@@ -1713,6 +1713,19 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
       : { name: "Deleted account", email: "" },
   });
 });
+app.delete("/api/admin/support/:id", requireAdmin, async (req, res) => {
+  const data = await read();
+  const conversations = data.supportConversations || [];
+  const index = conversations.findIndex((entry) => entry.id === req.params.id);
+  if (index === -1)
+    return res.status(404).json({ error: "Support conversation not found." });
+  const [conversation] = conversations.splice(index, 1);
+  data.supportTyping = (data.supportTyping || []).filter(
+    (entry) => entry.conversationId !== conversation.id,
+  );
+  await write(data);
+  res.json({ ok: true });
+});
 app.post("/api/admin/support/:id/typing", requireAdmin, async (req, res) => {
   const data = await read();
   const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
