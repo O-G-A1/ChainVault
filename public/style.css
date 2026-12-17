@@ -2452,6 +2452,7 @@ nav {
 .support-agent-copy { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .support-agent-copy b { overflow: hidden; color: #f2f3f8; font: 600 14px "Space Grotesk"; text-overflow: ellipsis; white-space: nowrap; }
 .support-agent-copy > span { overflow: hidden; color: #929bad; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.support-agent-copy > .support-typing-indicator { color: #a6ebc4; font-size: 11px; }
 .support-screen .support-status { flex: 0 0 auto; padding: 8px 10px; font-size: 11px; }
 .support-screen .support-status > span { flex: 0 0 8px; }
 .support-screen .support-messages { position: relative; width: min(100%, 1050px); min-width: 0; justify-self: center; gap: 14px; padding: 28px clamp(16px, 5vw, 56px); scroll-behavior: smooth; scrollbar-gutter: stable; }
@@ -2494,6 +2495,12 @@ nav {
 .support-message-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 6px; }
 .support-message-meta b { color: #d7d2f4; font-size: 11px; }
 .support-message-meta time { color: #8790a2; font-size: 10px; }
+.support-message-receipt, .support-message-edited { color: #9ea8ba; font-size: 10px; }
+.support-message-receipt { color: #a6ebc4; }
+.support-message-actions { display: inline-flex; gap: 7px; margin-left: auto; }
+.support-message-actions button { padding: 0; color: #aeb6c6; background: transparent; font-size: 10px; }
+.support-message-actions button:hover { color: #fff; text-decoration: underline; }
+.support-message.deleted p { color: #9aa3b4; font-style: italic; }
 .support-message p { margin: 0; color: #e8eaf1; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .support-empty { display: grid; justify-items: center; align-content: center; flex: 1; min-height: 240px; text-align: center; }
 .support-empty-icon { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 14px; border: 1px solid #403866; border-radius: 14px; color: #c4baff; background: #25213b; font-size: 22px; }

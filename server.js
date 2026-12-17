@@ -76,6 +76,8 @@ const usernameFromEmail = (email, suffix = "") => {
   return `${base.slice(0, 20 - tail.length)}${tail}`;
 };
 const SUPPORT_MESSAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
+const supportTypingIsActive = (entry, now = Date.now()) =>
+  Boolean(entry?.isTyping && now - Date.parse(entry.updatedAt) < 6000);
 const expireSupportMessages = (data, now = Date.now()) => {
   const conversations = data.supportConversations || [];
   let changed = false;
@@ -93,7 +95,12 @@ const expireSupportMessages = (data, now = Date.now()) => {
     }
   }
   const activeConversations = conversations.filter(
-    (conversation) => conversation.messages.length > 0,
+    (conversation) => conversation.messages.length > 0 || (
+      conversation.typingPlaceholder && (
+        now - Date.parse(conversation.updatedAt || conversation.createdAt) < 5 * 60_000 ||
+        (data.supportTyping || []).some((entry) => entry.conversationId === conversation.id && supportTypingIsActive(entry, now))
+      )
+    ),
   );
   if (activeConversations.length !== conversations.length) {
     data.supportConversations = activeConversations;
@@ -1537,7 +1544,32 @@ app.get("/api/support/conversation", requireUser, async (req, res) => {
   });
   if (changed) await write(data);
   res.set("Cache-Control", "no-store");
-  res.json({ conversation });
+  const typing = (data.supportTyping || []).some(
+    (entry) => entry.userId === req.userId && entry.senderRole === "admin" && supportTypingIsActive(entry),
+  );
+  res.json({ conversation, typing });
+});
+app.post("/api/support/typing", requireUser, async (req, res) => {
+  const data = await read();
+  data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
+  data.supportConversations ||= [];
+  let conversation = data.supportConversations.find((entry) => entry.userId === req.userId);
+  data.supportTyping = data.supportTyping.filter(
+    (entry) => !(entry.userId === req.userId && entry.senderRole === "user"),
+  );
+  if (req.body?.isTyping === true) {
+    const now = new Date().toISOString();
+    if (!conversation) {
+      conversation = { id: id(), userId: req.userId, createdAt: now, updatedAt: now, messages: [], typingPlaceholder: true };
+      data.supportConversations.push(conversation);
+    }
+    if (conversation.typingPlaceholder) conversation.updatedAt = now;
+    data.supportTyping.push({ conversationId: conversation.id, userId: req.userId, senderId: req.userId, senderRole: "user", isTyping: true, updatedAt: now });
+  } else if (conversation?.typingPlaceholder) {
+    conversation.updatedAt = new Date().toISOString();
+  }
+  await write(data);
+  res.json({ ok: true });
 });
 app.post("/api/support/messages", requireUser, async (req, res) => {
   const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
@@ -1581,7 +1613,40 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
     readByUser: true,
     readByAdmin: false,
   });
+  delete conversation.typingPlaceholder;
   conversation.updatedAt = now;
+  data.supportTyping = (data.supportTyping || []).filter(
+    (entry) => !(entry.userId === req.userId && entry.senderRole === "user"),
+  );
+  await write(data);
+  res.json({ conversation });
+});
+app.patch("/api/support/messages/:messageId", requireUser, async (req, res) => {
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!text || text.length > 2000)
+    return res.status(400).json({ error: "Messages must contain up to 2,000 characters." });
+  const data = await read();
+  expireSupportMessages(data);
+  const conversation = (data.supportConversations || []).find((entry) => entry.userId === req.userId);
+  const message = conversation?.messages.find((entry) => entry.id === req.params.messageId && entry.senderId === req.userId && entry.senderRole === "user");
+  if (!message || message.deletedAt) return res.status(404).json({ error: "Message not found or no longer editable." });
+  message.text = text;
+  message.editedAt = new Date().toISOString();
+  message.readByAdmin = false;
+  conversation.updatedAt = message.editedAt;
+  await write(data);
+  res.json({ conversation });
+});
+app.delete("/api/support/messages/:messageId", requireUser, async (req, res) => {
+  const data = await read();
+  expireSupportMessages(data);
+  const conversation = (data.supportConversations || []).find((entry) => entry.userId === req.userId);
+  const message = conversation?.messages.find((entry) => entry.id === req.params.messageId && entry.senderId === req.userId && entry.senderRole === "user");
+  if (!message || message.deletedAt) return res.status(404).json({ error: "Message not found or already deleted." });
+  message.text = "";
+  delete message.image;
+  message.deletedAt = new Date().toISOString();
+  conversation.updatedAt = message.deletedAt;
   await write(data);
   res.json({ conversation });
 });
@@ -1602,12 +1667,15 @@ app.get("/api/admin/support", requireAdmin, async (_req, res) => {
         updatedAt: conversation.updatedAt,
         lastMessage: lastMessage
           ? {
-              text: lastMessage.text,
+              text: lastMessage.deletedAt ? "Message deleted" : lastMessage.text,
               image: Boolean(lastMessage.image),
               senderRole: lastMessage.senderRole,
               createdAt: lastMessage.createdAt,
             }
           : null,
+        isTyping: (data.supportTyping || []).some(
+          (entry) => entry.userId === conversation.userId && entry.senderRole === "user" && supportTypingIsActive(entry),
+        ),
         unreadCount: conversation.messages.filter(
           (message) => message.senderRole === "user" && !message.readByAdmin,
         ).length,
@@ -1637,10 +1705,27 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({
     conversation,
+    typing: (data.supportTyping || []).some(
+      (entry) => entry.userId === conversation.userId && entry.senderRole === "user" && supportTypingIsActive(entry),
+    ),
     user: user
       ? { name: user.name, email: user.email }
       : { name: "Deleted account", email: "" },
   });
+});
+app.post("/api/admin/support/:id/typing", requireAdmin, async (req, res) => {
+  const data = await read();
+  const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
+  if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
+  data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
+  data.supportTyping = data.supportTyping.filter(
+    (entry) => !(entry.conversationId === conversation.id && entry.senderRole === "admin" && entry.senderId === req.userId),
+  );
+  if (req.body?.isTyping === true) {
+    data.supportTyping.push({ conversationId: conversation.id, userId: conversation.userId, senderId: req.userId, senderRole: "admin", isTyping: true, updatedAt: new Date().toISOString() });
+  }
+  await write(data);
+  res.json({ ok: true });
 });
 app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
   const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
@@ -1675,7 +1760,42 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
     readByUser: false,
     readByAdmin: true,
   });
+  delete conversation.typingPlaceholder;
   conversation.updatedAt = now;
+  data.supportTyping = (data.supportTyping || []).filter(
+    (entry) => !(entry.conversationId === conversation.id && entry.senderId === req.userId && entry.senderRole === "admin"),
+  );
+  await write(data);
+  res.json({ conversation });
+});
+app.patch("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req, res) => {
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!text || text.length > 2000)
+    return res.status(400).json({ error: "Messages must contain up to 2,000 characters." });
+  const data = await read();
+  expireSupportMessages(data);
+  const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
+  if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
+  const message = conversation.messages.find((entry) => entry.id === req.params.messageId && entry.senderId === req.userId && entry.senderRole === "admin");
+  if (!message || message.deletedAt) return res.status(404).json({ error: "Message not found or no longer editable." });
+  message.text = text;
+  message.editedAt = new Date().toISOString();
+  message.readByUser = false;
+  conversation.updatedAt = message.editedAt;
+  await write(data);
+  res.json({ conversation });
+});
+app.delete("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req, res) => {
+  const data = await read();
+  expireSupportMessages(data);
+  const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
+  if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
+  const message = conversation.messages.find((entry) => entry.id === req.params.messageId && entry.senderId === req.userId && entry.senderRole === "admin");
+  if (!message || message.deletedAt) return res.status(404).json({ error: "Message not found or already deleted." });
+  message.text = "";
+  delete message.image;
+  message.deletedAt = new Date().toISOString();
+  conversation.updatedAt = message.deletedAt;
   await write(data);
   res.json({ conversation });
 });
