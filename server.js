@@ -610,6 +610,13 @@ async function currentMemeMarket() {
   MEME_MARKET_CACHE.expiresAt = Date.now() + 30_000;
   return { assets, updatedAt };
 }
+const fallbackMarketPrices = () => ({
+  ...Object.fromEntries(
+    Object.entries(PRICES).map(([symbol, usd]) => [symbol, { usd, change: 0 }]),
+  ),
+  updatedAt: new Date().toISOString(),
+  stale: true,
+});
 async function currentMarketPrices() {
   if (MARKET_CACHE.prices && Date.now() < MARKET_CACHE.expiresAt)
     return { ...MARKET_CACHE.prices, cached: true };
@@ -642,18 +649,7 @@ async function currentMarketPrices() {
     return prices;
   } catch (error) {
     console.warn("Live market price unavailable:", error.message);
-    return {
-      BTC: { usd: PRICES.BTC, change: 0 },
-      ETH: { usd: PRICES.ETH, change: 0 },
-      USDC: { usd: 1, change: 0 },
-      USDT: { usd: 1, change: 0 },
-      SOL: { usd: PRICES.SOL, change: 0 },
-      XRP: { usd: PRICES.XRP, change: 0 },
-      ADA: { usd: PRICES.ADA, change: 0 },
-      LTC: { usd: PRICES.LTC, change: 0 },
-      updatedAt: new Date().toISOString(),
-      stale: true,
-    };
+    return fallbackMarketPrices();
   }
 }
 const signedSwapQuote = (user, payload) => {
@@ -2215,7 +2211,7 @@ app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
-  const data = await read();
+  const data = req.adminState || await read();
   const user = data.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: "User not found." });
   if (
@@ -2328,7 +2324,7 @@ app.post("/api/admin/users/:id/adjustment", requireAdmin, async (req, res) => {
       typeof req.body.title === "string" ? req.body.title.trim() : "",
     customSubtitle =
       typeof req.body.subtitle === "string" ? req.body.subtitle.trim() : "",
-    data = await read(),
+    data = req.adminState || await read(),
     user = data.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: "User not found." });
   if (!Number.isFinite(amount) || amount === 0)
@@ -2365,7 +2361,11 @@ app.post("/api/admin/users/:id/adjustment", requireAdmin, async (req, res) => {
         status: "completed",
       });
     } else {
-      const market = await currentMarketPrices();
+      const market = STABLECOINS.has(symbol)
+        ? (MARKET_CACHE.prices && Date.now() < MARKET_CACHE.expiresAt
+            ? MARKET_CACHE.prices
+            : fallbackMarketPrices())
+        : await currentMarketPrices();
       if (market.stale && !STABLECOINS.has(symbol))
         return res
           .status(503)
@@ -2420,7 +2420,7 @@ app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
       typeof req.body.title === "string" ? req.body.title.trim() : "",
     customSubtitle =
       typeof req.body.subtitle === "string" ? req.body.subtitle.trim() : "",
-    data = await read(),
+    data = req.adminState || await read(),
     user = data.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: "User not found." });
   if (!Number.isFinite(amount) || amount <= 0)
@@ -2439,7 +2439,11 @@ app.post("/api/admin/users/:id/funds", requireAdmin, async (req, res) => {
     return res
       .status(400)
       .json({ error: "Transaction subtext must be 160 characters or fewer." });
-  const market = await currentMarketPrices();
+  const market = STABLECOINS.has(symbol)
+    ? (MARKET_CACHE.prices && Date.now() < MARKET_CACHE.expiresAt
+        ? MARKET_CACHE.prices
+        : fallbackMarketPrices())
+    : await currentMarketPrices();
   if (market.stale && !STABLECOINS.has(symbol))
     return res
       .status(503)

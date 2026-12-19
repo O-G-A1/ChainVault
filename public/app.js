@@ -6013,7 +6013,7 @@ function editUser(id) {
   if (!user) return;
   document.body.insertAdjacentHTML(
     "beforeend",
-    `<div class="modal-bg" id="modal"><div class="modal"><div class="modal-head"><h2>Manage account</h2><button class="close" onclick="modal.remove()">×</button></div><label class="field">NAME</label><input class="input" id="editName" value="${escapeHtml(user.name)}"><label class="field">USERNAME</label><input class="input" id="editUsername" value="${escapeHtml(user.username)}" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}"><label class="field">EMAIL</label><input class="input" id="editEmail" value="${escapeHtml(user.email)}"><div class="form-row"><div><label class="field">CURRENT PORTFOLIO</label><div class="input" style="color:#bfc6d6">${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</div></div><div><label class="field">MONTHLY CHANGE (%)</label><input class="input" id="editChange" type="number" value="${user.change}"></div></div><div class="admin-fund-adjustment"><h3>Admin fund credit</h3><p class="small">USDC portfolio credits can be used for meme project buys.</p><label class="field" for="adminCreditSymbol">ADD FUNDS ASSET</label><select class="input" id="adminCreditSymbol">${adminAssetOptions}</select><label class="field" for="adminCredit">AMOUNT TO ADD (SELECTED ASSET)</label><input class="input" id="adminCredit" type="number" min="0" step="any" placeholder="Enter an amount to add"><label class="field" for="adminCreditTitle">CUSTOM CREDIT TITLE <span class="small">(optional)</span></label><input class="input" id="adminCreditTitle" maxlength="80" placeholder="e.g. Received ETH"><label class="field" for="adminCreditSubtitle">CUSTOM CREDIT SUBTEXT <span class="small">(optional)</span></label><input class="input" id="adminCreditSubtitle" maxlength="160" placeholder="e.g. Confirmed on blockchain"></div><div class="admin-fund-adjustment"><h3>Admin fund withdrawal</h3><label class="field" for="adminWithdrawalSymbol">WITHDRAW ASSET</label><select class="input" id="adminWithdrawalSymbol">${adminAssetOptions}</select><label class="field" for="adminWithdrawal">AMOUNT TO WITHDRAW (SELECTED ASSET)</label><input class="input" id="adminWithdrawal" type="number" min="0" step="any" placeholder="Enter an amount to remove"><label class="field" for="adminWithdrawalTitle">CUSTOM WITHDRAWAL TITLE <span class="small">(optional)</span></label><input class="input" id="adminWithdrawalTitle" maxlength="80" placeholder="e.g. Withdrawal processed"><label class="field" for="adminWithdrawalSubtitle">CUSTOM WITHDRAWAL SUBTEXT <span class="small">(optional)</span></label><input class="input" id="adminWithdrawalSubtitle" maxlength="160" placeholder="e.g. Approved by administration"></div><label class="field">MINIMUM BALANCE TO WITHDRAW (USD)</label><input class="input" id="editWithdrawalLimit" type="number" min="0" step="0.01" value="${user.withdrawalLimit ?? ""}" placeholder="Leave blank to remove limit"><div class="small" style="margin-top:7px">Users cannot withdraw unless their total portfolio reaches this minimum balance. Leave blank or zero to remove it.</div><label class="field" for="editWithdrawalLimitMessage">MESSAGE WHEN MINIMUM IS NOT MET</label><textarea class="input" id="editWithdrawalLimitMessage" maxlength="250" placeholder="Leave blank to use the default message">${escapeHtml(user.withdrawalLimitMessage || "")}</textarea><div class="small" style="margin-top:7px">Leave blank to show the default message with the required balance.</div><label class="field">VERIFICATION</label><select class="input" id="editVerified"><option value="true" ${user.verified ? "selected" : ""}>Verified</option><option value="false" ${!user.verified ? "selected" : ""}>Pending</option></select><button class="primary wide" onclick="saveUser('${id}')">Save changes</button><button class="danger wide" onclick="deleteUser('${id}')">Delete account</button></div></div>`,
+    `<div class="modal-bg" id="modal"><div class="modal"><div class="modal-head"><h2>Manage account</h2><button class="close" onclick="modal.remove()">×</button></div><label class="field">NAME</label><input class="input" id="editName" value="${escapeHtml(user.name)}"><label class="field">USERNAME</label><input class="input" id="editUsername" value="${escapeHtml(user.username)}" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}"><label class="field">EMAIL</label><input class="input" id="editEmail" value="${escapeHtml(user.email)}"><div class="form-row"><div><label class="field">CURRENT PORTFOLIO</label><div class="input" style="color:#bfc6d6">${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</div></div><div><label class="field">MONTHLY CHANGE (%)</label><input class="input" id="editChange" type="number" value="${user.change}"></div></div><div class="admin-fund-adjustment"><h3>Admin fund credit</h3><p class="small">USDC portfolio credits can be used for meme project buys.</p><label class="field" for="adminCreditSymbol">ADD FUNDS ASSET</label><select class="input" id="adminCreditSymbol">${adminAssetOptions}</select><label class="field" for="adminCredit">AMOUNT TO ADD (SELECTED ASSET)</label><input class="input" id="adminCredit" type="number" min="0" step="any" placeholder="Enter an amount to add"><label class="field" for="adminCreditTitle">CUSTOM CREDIT TITLE <span class="small">(optional)</span></label><input class="input" id="adminCreditTitle" maxlength="80" placeholder="e.g. Received ETH"><label class="field" for="adminCreditSubtitle">CUSTOM CREDIT SUBTEXT <span class="small">(optional)</span></label><input class="input" id="adminCreditSubtitle" maxlength="160" placeholder="e.g. Confirmed on blockchain"></div><div class="admin-fund-adjustment"><h3>Admin fund withdrawal</h3><label class="field" for="adminWithdrawalSymbol">WITHDRAW ASSET</label><select class="input" id="adminWithdrawalSymbol">${adminAssetOptions}</select><label class="field" for="adminWithdrawal">AMOUNT TO WITHDRAW (SELECTED ASSET)</label><input class="input" id="adminWithdrawal" type="number" min="0" step="any" placeholder="Enter an amount to remove"><label class="field" for="adminWithdrawalTitle">CUSTOM WITHDRAWAL TITLE <span class="small">(optional)</span></label><input class="input" id="adminWithdrawalTitle" maxlength="80" placeholder="e.g. Withdrawal processed"><label class="field" for="adminWithdrawalSubtitle">CUSTOM WITHDRAWAL SUBTEXT <span class="small">(optional)</span></label><input class="input" id="adminWithdrawalSubtitle" maxlength="160" placeholder="e.g. Approved by administration"></div><label class="field">MINIMUM BALANCE TO WITHDRAW (USD)</label><input class="input" id="editWithdrawalLimit" type="number" min="0" step="0.01" value="${user.withdrawalLimit ?? ""}" placeholder="Leave blank to remove limit"><div class="small" style="margin-top:7px">Users cannot withdraw unless their total portfolio reaches this minimum balance. Leave blank or zero to remove it.</div><label class="field" for="editWithdrawalLimitMessage">MESSAGE WHEN MINIMUM IS NOT MET</label><textarea class="input" id="editWithdrawalLimitMessage" maxlength="250" placeholder="Leave blank to use the default message">${escapeHtml(user.withdrawalLimitMessage || "")}</textarea><div class="small" style="margin-top:7px">Leave blank to show the default message with the required balance.</div><label class="field">VERIFICATION</label><select class="input" id="editVerified"><option value="true" ${user.verified ? "selected" : ""}>Verified</option><option value="false" ${!user.verified ? "selected" : ""}>Pending</option></select><button class="primary wide" id="saveUserButton" onclick="saveUser('${id}')">Save changes</button><button class="danger wide" onclick="deleteUser('${id}')">Delete account</button></div></div>`,
   );
 }
 async function openCreditCorrection(userId) {
@@ -6106,64 +6106,102 @@ async function awardBonus(id) {
   }
 }
 async function saveUser(id) {
+  const modalElement = document.getElementById("modal");
+  const button = document.getElementById("saveUserButton");
+  if (button?.disabled) return;
+  const value = (fieldId) => modalElement?.querySelector(`#${fieldId}`)?.value;
+  const requiredValues = [
+    "editName", "editUsername", "editEmail", "editChange", "editVerified",
+    "editWithdrawalLimit", "editWithdrawalLimitMessage", "adminCredit",
+    "adminCreditSymbol", "adminCreditTitle", "adminCreditSubtitle",
+    "adminWithdrawal", "adminWithdrawalSymbol", "adminWithdrawalTitle",
+    "adminWithdrawalSubtitle",
+  ];
+  if (!modalElement || requiredValues.some((fieldId) => value(fieldId) === undefined)) {
+    showNotice("The account form is no longer open. Reopen it and try again.");
+    return;
+  }
+
+  // Snapshot every field before network requests; the modal may be closed while
+  // a slow save is in flight.
+  const form = {
+    name: value("editName"),
+    username: value("editUsername"),
+    email: value("editEmail"),
+    change: value("editChange"),
+    verified: value("editVerified") === "true",
+    withdrawalLimit: value("editWithdrawalLimit") === "" ? null : Number(value("editWithdrawalLimit")),
+    withdrawalLimitMessage: value("editWithdrawalLimitMessage").trim(),
+    credit: Number(value("adminCredit")),
+    creditSymbol: value("adminCreditSymbol"),
+    creditTitle: value("adminCreditTitle").trim(),
+    creditSubtitle: value("adminCreditSubtitle").trim(),
+    withdrawal: Number(value("adminWithdrawal")),
+    withdrawalSymbol: value("adminWithdrawalSymbol"),
+    withdrawalTitle: value("adminWithdrawalTitle").trim(),
+    withdrawalSubtitle: value("adminWithdrawalSubtitle").trim(),
+  };
+  const existingUser = users.find((user) => user.id === id);
+  const profileChanged = !existingUser ||
+    form.name !== existingUser.name ||
+    form.username !== existingUser.username ||
+    form.email !== existingUser.email ||
+    Number(form.change) !== Number(existingUser.change) ||
+    form.verified !== Boolean(existingUser.verified) ||
+    form.withdrawalLimit !== (existingUser.withdrawalLimit ?? null) ||
+    form.withdrawalLimitMessage !== (existingUser.withdrawalLimitMessage || "");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Saving…";
+  }
   try {
-    const parsedLimit = document.getElementById("editWithdrawalLimit").value;
-    await api(`/api/admin/users/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        name: editName.value,
-        username: editUsername.value,
-        email: editEmail.value,
-        change: editChange.value,
-        verified: editVerified.value === "true",
-        withdrawalLimit: parsedLimit === "" ? null : Number(parsedLimit),
-        withdrawalLimitMessage: document
-          .getElementById("editWithdrawalLimitMessage")
-          .value.trim(),
-      }),
-    });
-    const credit = Number(document.getElementById("adminCredit").value);
-    const creditSymbol = document.getElementById("adminCreditSymbol").value;
-    const creditTitle = document
-      .getElementById("adminCreditTitle")
-      .value.trim();
-    const creditSubtitle = document
-      .getElementById("adminCreditSubtitle")
-      .value.trim();
-    const withdrawal = Number(document.getElementById("adminWithdrawal").value);
-    const withdrawalSymbol = document.getElementById(
-      "adminWithdrawalSymbol",
-    ).value;
-    const withdrawalTitle = document
-      .getElementById("adminWithdrawalTitle")
-      .value.trim();
-    const withdrawalSubtitle = document
-      .getElementById("adminWithdrawalSubtitle")
-      .value.trim();
-    if (credit > 0)
+    if (profileChanged)
+      await api(`/api/admin/users/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: form.name,
+          username: form.username,
+          email: form.email,
+          change: form.change,
+          verified: form.verified,
+          withdrawalLimit: form.withdrawalLimit,
+          withdrawalLimitMessage: form.withdrawalLimitMessage,
+        }),
+      });
+    if (form.credit > 0) {
       await api(`/api/admin/users/${id}/funds`, {
         method: "POST",
         body: JSON.stringify({
-          amount: credit,
-          symbol: creditSymbol,
-          title: creditTitle,
-          subtitle: creditSubtitle,
+          amount: form.credit,
+          symbol: form.creditSymbol,
+          title: form.creditTitle,
+          subtitle: form.creditSubtitle,
         }),
       });
-    if (withdrawal > 0)
+      const creditInput = document.getElementById("adminCredit");
+      if (creditInput) creditInput.value = "";
+    }
+    if (form.withdrawal > 0) {
       await api(`/api/admin/users/${id}/adjustment`, {
         method: "POST",
         body: JSON.stringify({
-          amount: -withdrawal,
-          symbol: withdrawalSymbol,
-          title: withdrawalTitle,
-          subtitle: withdrawalSubtitle,
+          amount: -form.withdrawal,
+          symbol: form.withdrawalSymbol,
+          title: form.withdrawalTitle,
+          subtitle: form.withdrawalSubtitle,
         }),
       });
-    modal.remove();
+      const withdrawalInput = document.getElementById("adminWithdrawal");
+      if (withdrawalInput) withdrawalInput.value = "";
+    }
+    document.getElementById("modal")?.remove();
     admin();
   } catch (error) {
     showNotice(error.message);
+    if (button?.isConnected) {
+      button.disabled = false;
+      button.textContent = "Save changes";
+    }
   }
 }
 async function deleteUser(id) {
