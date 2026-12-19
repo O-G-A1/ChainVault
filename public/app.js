@@ -3582,7 +3582,7 @@ function supportMessageRow(message, role) {
         : "";
       const body = deleted ? '<p class="support-message-deleted">This message was deleted.</p>' : message.text ? `<p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>` : "";
       const seen = role === "user" ? message.readByAdmin : message.readByUser;
-      const receipt = mine && !deleted ? `<span class="support-message-receipt">${seen ? "Seen" : "Sent"}</span>` : "";
+      const receipt = mine && !deleted ? `<span class="support-message-receipt">${message.sendFailed ? `<button type="button" onclick="retrySupportMessage('${role}','${escapeHtml(message.id)}')">Failed · Retry</button>` : seen ? "Seen" : "Sent"}</span>` : "";
       const edited = message.editedAt && !deleted ? '<span class="support-message-edited">Edited</span>' : "";
       const actions = canManage && !deleted ? `<span class="support-message-actions">${message.text ? `<button type="button" onclick="editSupportMessage('${escapeHtml(message.id)}','${role}')" aria-label="Edit message">Edit</button>` : ""}<button type="button" onclick="deleteSupportMessage('${escapeHtml(message.id)}','${role}')" aria-label="Delete message">Delete</button></span>` : "";
       return `<article class="support-message ${mine ? "mine" : "theirs"}${deleted ? " deleted" : ""}" data-message-id="${escapeHtml(message.id || "")}"><div class="support-message-meta"><b>${sender}</b><time>${timestamp}</time>${edited}${receipt}${actions}</div>${image}${body}</article>`;
@@ -3745,6 +3745,7 @@ function renderSupportMessages(
     message.readByUser,
     message.readByAdmin,
     Boolean(message.image),
+    Boolean(message.sendFailed),
   ]));
   if (oldIds.length === newIds.length && oldIds.every((id, index) => id === newIds[index]) && state.snapshot === snapshot && (oldIds.length > 0 || container.innerHTML.trim())) return;
   const appendedOnly = oldIds.length <= newIds.length && oldIds.every((id, index) => id === newIds[index]);
@@ -3818,13 +3819,13 @@ function configureSupportComposer(inputId, buttonId) {
   const addButton = document.getElementById(`${inputId}AddImage`);
   const preview = document.getElementById(`${inputId}ImagePreview`);
   const draftKey = inputId;
+  const typingRole = inputId === "supportMessageInput" ? "user" : "admin";
   const update = () => {
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
-    button.disabled = !input.value.trim() && !supportImageDrafts[draftKey];
+    button.disabled = supportChatRenderState[typingRole].sending || (!input.value.trim() && !supportImageDrafts[draftKey]);
   };
   input.addEventListener("input", update);
-  const typingRole = inputId === "supportMessageInput" ? "user" : "admin";
   input.addEventListener("input", () => noteSupportTyping(typingRole, Boolean(input.value.trim())));
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -3866,33 +3867,26 @@ async function support() {
   const routeVersion = navigationVersion;
   if (supportChatTimer) clearInterval(supportChatTimer);
   supportChatTimer = null;
-  try {
-    const response = await api("/api/support/conversation");
-    if (routeVersion !== navigationVersion) return;
-    activeSupportConversation = response.conversation;
-    shell(
+  activeSupportConversation = null;
+  shell(
       `<main class="support-screen"><header class="support-screen-header"><button class="support-back" type="button" onclick="dashboard()" aria-label="Back to dashboard"><span aria-hidden="true">←</span><span>Vault</span></button><span class="support-agent-avatar" aria-hidden="true">OV</span><div class="support-agent-copy"><b>OnchainVault support</b><span>Private conversation · Replies appear here</span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Secure chat</span></header><div class="support-messages" id="supportMessages" aria-live="polite"><div class="support-typing-indicator" id="supportTypingIndicator" hidden></div></div><form class="support-composer support-screen-composer" onsubmit="sendSupportMessage(event)"><div class="support-image-preview" id="supportMessageInputImagePreview" hidden></div><label class="sr-only" for="supportMessageInput">Your message</label><textarea id="supportMessageInput" maxlength="2000" rows="1" placeholder="Write a message…"></textarea><input class="sr-only" id="supportMessageInputImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never share passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="supportMessageInputAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="supportSendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button></div></div></form></main>`,
       "support",
     );
-    updateSupportTypingIndicator("user", response.typing);
-    renderSupportMessages(
-      "supportMessages",
-      activeSupportConversation?.messages || [],
-      "user",
-      true,
-    );
-    configureSupportComposer("supportMessageInput", "supportSendButton");
-    configureSupportSound();
-    refreshSupportBadges();
-    supportChatTimer = setInterval(refreshSupportConversation, 1500);
-  } catch (error) {
-    if (routeVersion !== navigationVersion) return;
-    shell(
-      `<main class="support-screen support-error-screen"><header class="support-screen-header"><button class="support-back" type="button" onclick="dashboard()" aria-label="Back to dashboard"><span aria-hidden="true">←</span><span>Vault</span></button><b>OnchainVault support</b></header><section class="card"><p class="error">${escapeHtml(error.message)}</p><button class="primary" onclick="support()">Try again</button></section></main>`,
-      "support",
-    );
-  }
+  configureSupportComposer("supportMessageInput", "supportSendButton");
+  configureSupportSound();
+  renderSupportMessages("supportMessages", [], "user", true);
+  refreshSupportBadges();
+  supportChatTimer = setInterval(refreshSupportConversation, 1500);
   await finishNavTransition("support");
+  try {
+    const response = await api("/api/support/conversation");
+    if (routeVersion !== navigationVersion || !document.getElementById("supportMessages")) return;
+    activeSupportConversation = response.conversation;
+    updateSupportTypingIndicator("user", response.typing);
+    renderSupportMessages("supportMessages", activeSupportConversation?.messages || [], "user", true);
+  } catch (error) {
+    if (routeVersion === navigationVersion) showNotice(error.message, "Chat history couldn’t be loaded");
+  }
 }
 async function refreshSupportConversation() {
   if (document.visibilityState !== "visible" || !document.getElementById("supportMessages")) return;
@@ -3905,6 +3899,13 @@ async function refreshSupportConversation() {
     const response = await api("/api/support/conversation", { signal: state.pollController.signal });
     if (revision !== state.revision || !document.getElementById("supportMessages")) return;
     activeSupportConversation = response.conversation;
+    const confirmedIds = new Set((response.conversation?.messages || []).map((message) => String(message.id)));
+    for (const [id, pending] of state.pending) {
+      if (confirmedIds.has(String(id))) {
+        state.pending.delete(id);
+        if (supportMessageRetries.supportMessageInput?.id === id) delete supportMessageRetries.supportMessageInput;
+      }
+    }
     updateSupportTypingIndicator("user", response.typing);
     renderSupportMessages(
       "supportMessages",
@@ -3943,8 +3944,13 @@ async function sendSupportMessage(event) {
   const optimisticMessage = { id: clientMessageId, senderId: me.id, senderRole: "user", senderName: me.name, text, ...(image ? { image } : {}), createdAt: new Date().toISOString(), readByAdmin: false, readByUser: true };
   supportChatRenderState.user.pending.set(clientMessageId, optimisticMessage);
   renderSupportMessages("supportMessages", activeSupportConversation?.messages || [], "user", true);
+  input.value = "";
+  delete supportImageDrafts.supportMessageInput;
+  const preview = document.getElementById("supportMessageInputImagePreview");
+  if (preview) { preview.hidden = true; preview.innerHTML = ""; }
   button.disabled = true;
-  button.textContent = "Sending…";
+  button.innerHTML = 'Send message <span aria-hidden="true">↗</span>';
+  input.focus();
   try {
     const response = await api("/api/support/messages", {
       method: "POST",
@@ -3952,12 +3958,14 @@ async function sendSupportMessage(event) {
     });
     supportChatRenderState.user.revision += 1;
     activeSupportConversation = response.conversation;
-    supportChatRenderState.user.pending.delete(clientMessageId);
-    delete supportMessageRetries.supportMessageInput;
-    input.value = "";
-    delete supportImageDrafts.supportMessageInput;
-    const preview = document.getElementById("supportMessageInputImagePreview");
-    if (preview) { preview.hidden = true; preview.innerHTML = ""; }
+    const committed = (response.conversation?.messages || []).some((message) => String(message.id) === String(clientMessageId));
+    if (committed) {
+      supportChatRenderState.user.pending.delete(clientMessageId);
+      delete supportMessageRetries.supportMessageInput;
+    } else {
+      const pending = supportChatRenderState.user.pending.get(clientMessageId);
+      if (pending) pending.sendFailed = true;
+    }
     renderSupportMessages(
       "supportMessages",
       activeSupportConversation.messages,
@@ -3966,13 +3974,30 @@ async function sendSupportMessage(event) {
     );
     refreshSupportBadges();
   } catch (error) {
+    const pending = supportChatRenderState.user.pending.get(clientMessageId);
+    if (pending) pending.sendFailed = true;
+    renderSupportMessages("supportMessages", activeSupportConversation?.messages || [], "user", true);
     showNotice(error.message);
   } finally {
     chatState.sending = false;
     button.disabled = !input.value.trim() && !supportImageDrafts.supportMessageInput;
     button.innerHTML = 'Send message <span aria-hidden="true">↗</span>';
-    input.focus();
   }
+}
+function retrySupportMessage(role, messageId) {
+  const key = role === "admin" ? "adminSupportReply" : "supportMessageInput";
+  const state = supportChatRenderState[role];
+  const pending = state.pending.get(messageId);
+  if (!pending) return;
+  const input = document.getElementById(role === "admin" ? "adminSupportReply" : "supportMessageInput");
+  if (input && !input.value.trim()) {
+    input.value = pending.text || "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (pending.image) supportImageDrafts[key] = pending.image;
+  renderSupportMessages(role === "admin" ? "adminSupportMessages" : "supportMessages", role === "admin" ? [] : activeSupportConversation?.messages || [], role, true);
+  if (role === "admin") document.getElementById("adminSupportSend")?.click();
+  else document.getElementById("supportSendButton")?.click();
 }
 function projectMemeBalance(wallet = me?.memePaperWallet) {
   const amount = Number(wallet?.projectBalanceUsd || 0);
