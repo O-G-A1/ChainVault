@@ -166,6 +166,9 @@ const expireSupportMessages = (data, now = Date.now()) => {
 
 const sessionUser = async (req) => {
   const token = (req.headers.authorization || "").replace("Bearer ", "");
+  // All issued tokens are 18 random bytes encoded as 36 hex characters. Reject
+  // missing or malformed tokens before opening a MongoDB connection.
+  if (!/^[a-f0-9]{36}$/i.test(token)) return null;
   const now = Date.now();
   const storedSession = await touchSession(token, now, SESSION_IDLE_MS);
   if (storedSession?.userId) return storedSession.userId;
