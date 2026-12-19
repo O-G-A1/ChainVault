@@ -6,6 +6,12 @@ import { fileURLToPath } from "url";
 import {
   readData as read,
   readSupportData as readSupport,
+  readSupportUserData,
+  readSupportConversationData,
+  markSupportMessagesReadData,
+  updateSupportTypingData,
+  ensureSupportTypingConversationData,
+  appendSupportMessageData,
   writeData as write,
   writeSupportData as writeSupport,
   ensureInitialData,
@@ -165,6 +171,19 @@ const expireSupportMessages = (data, now = Date.now()) => {
   }
   return changed;
 };
+function supportConversationUpdate(conversation, afterId) {
+  if (!conversation || !afterId) return { conversation };
+  const messages = conversation.messages || [];
+  const cursor = messages.findIndex((message) => String(message.id) === String(afterId));
+  if (cursor < 0) return { conversation };
+  const updates = messages.slice(cursor + 1);
+  const latest = messages.at(-1);
+  if (latest && !updates.some((message) => message.id === latest.id)) updates.push(latest);
+  return {
+    partial: true,
+    conversation: { ...conversation, messages: updates },
+  };
+}
 
 const sessionUser = async (req) => {
   const token = (req.headers.authorization || "").replace("Bearer ", "");
@@ -202,8 +221,15 @@ const requireAdmin = async (req, res, next) => {
   if (!userId)
     return res.status(403).json({ error: "Admin access required." });
   const supportRequest = /^\/api\/admin\/support(?:\/|$)/.test(req.path);
-  const data = supportRequest ? await readSupport() : await read();
-  const user = data.users.find((u) => u.id === userId);
+  const fastSupportChatRequest = supportRequest && (
+    (req.method === "GET" && /^\/api\/admin\/support\/[^/]+$/.test(req.path)) ||
+    (req.method === "POST" && /\/(?:messages|typing)$/.test(req.path))
+  );
+  const fastAdmin = fastSupportChatRequest ? await readSupportUserData(userId) : null;
+  const data = supportRequest
+    ? fastSupportChatRequest ? { users: fastAdmin ? [fastAdmin] : [] } : await readSupport()
+    : await read();
+  const user = fastSupportChatRequest ? fastAdmin : data.users.find((u) => u.id === userId);
   if (!user || user.role !== "admin")
     return res.status(403).json({ error: "Admin access required." });
   req.userId = userId;
@@ -1594,7 +1620,7 @@ app.post("/api/earn/crypto-relief", requireUser, async (req, res) => {
 });
 app.get("/api/support/unread", requireUser, async (req, res) => {
   const data = await readSupport();
-  if (expireSupportMessages(data)) await writeSupport(data);
+  expireSupportMessages(data);
   const user = data.users.find((entry) => entry.id === req.userId);
   const conversations = data.supportConversations || [];
   if (user?.role === "admin") {
@@ -1617,45 +1643,46 @@ app.get("/api/support/unread", requireUser, async (req, res) => {
   res.json({ userUnread, adminUnread: 0 });
 });
 app.get("/api/support/conversation", requireUser, async (req, res) => {
-  const data = await readSupport();
-  data.supportConversations ||= [];
-  let changed = expireSupportMessages(data);
-  const conversation =
-    data.supportConversations.find((entry) => entry.userId === req.userId) ||
-    null;
+  const data = await readSupportConversationData({ userId: req.userId });
+  const conversation = data.supportConversations[0] || null;
+  if (conversation) conversation.messages = (conversation.messages || []).filter((message) => Number.isFinite(Date.parse(message.createdAt)) && Date.now() - Date.parse(message.createdAt) < SUPPORT_MESSAGE_RETENTION_MS);
+  let readChanged = false;
   (conversation?.messages || []).forEach((message) => {
     if (message.senderRole === "admin" && !message.readByUser) {
       message.readByUser = true;
-      changed = true;
+      readChanged = true;
     }
   });
-  if (changed) await writeSupport(data);
+  if (readChanged) {
+    conversation.updatedAt = new Date().toISOString();
+    await markSupportMessagesReadData({ userId: req.userId, readerRole: "user", updatedAt: conversation.updatedAt });
+  }
   res.set("Cache-Control", "no-store");
   const typing = (data.supportTyping || []).some(
     (entry) => entry.userId === req.userId && entry.senderRole === "admin" && supportTypingIsActive(entry),
   );
-  res.json({ conversation, typing });
+  if (!conversation && !typing && req.query.since === "none" && req.query.after === "")
+    return res.json({ unchanged: true, typing: false });
+  if (!readChanged && conversation && req.query.since === conversation.updatedAt && req.query.after === String(conversation.messages.at(-1)?.id || ""))
+    return res.json({ unchanged: true, typing });
+  res.json({ ...supportConversationUpdate(conversation, req.query.after), typing });
 });
 app.post("/api/support/typing", requireUser, async (req, res) => {
-  const data = await readSupport();
-  data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
-  data.supportConversations ||= [];
-  let conversation = data.supportConversations.find((entry) => entry.userId === req.userId);
-  data.supportTyping = data.supportTyping.filter(
-    (entry) => !(entry.userId === req.userId && entry.senderRole === "user"),
-  );
-  if (req.body?.isTyping === true) {
-    const now = new Date().toISOString();
-    if (!conversation) {
-      conversation = { id: id(), userId: req.userId, createdAt: now, updatedAt: now, messages: [], typingPlaceholder: true };
-      data.supportConversations.push(conversation);
-    }
-    if (conversation.typingPlaceholder) conversation.updatedAt = now;
-    data.supportTyping.push({ conversationId: conversation.id, userId: req.userId, senderId: req.userId, senderRole: "user", isTyping: true, updatedAt: now });
-  } else if (conversation?.typingPlaceholder) {
-    conversation.updatedAt = new Date().toISOString();
+  const data = await readSupportConversationData({ userId: req.userId });
+  let conversation = data.supportConversations[0] || null;
+  const now = new Date().toISOString();
+  if (req.body?.isTyping === true && !conversation) {
+    conversation = { id: id(), userId: req.userId };
+    await ensureSupportTypingConversationData({ userId: req.userId, conversationId: conversation.id, updatedAt: now });
   }
-  await writeSupport(data);
+  await updateSupportTypingData({
+    conversationId: conversation?.id || "",
+    userId: req.userId,
+    senderId: req.userId,
+    senderRole: "user",
+    isTyping: req.body?.isTyping === true,
+    updatedAt: now,
+  });
   res.json({ ok: true });
 });
 app.post("/api/support/messages", requireUser, async (req, res) => {
@@ -1666,30 +1693,14 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
     return res
       .status(400)
       .json({ error: "Add a message or a supported image up to 1 MB." });
-  const data = await readSupport();
-  expireSupportMessages(data);
-  const user = data.users.find((entry) => entry.id === req.userId);
-  data.supportConversations ||= [];
-  let conversation = data.supportConversations.find(
-    (entry) => entry.userId === req.userId,
-  );
+  const user = await readSupportUserData(req.userId);
+  if (!user) return res.status(401).json({ error: "Please sign in to continue." });
+  const conversationId = id();
   const now = new Date().toISOString();
-  if (!conversation) {
-    conversation = {
-      id: id(),
-      userId: user.id,
-      createdAt: now,
-      updatedAt: now,
-      messages: [],
-    };
-    data.supportConversations.push(conversation);
-  }
   const messageId = /^[a-z0-9-]{16,80}$/i.test(req.body.clientMessageId || "")
     ? req.body.clientMessageId
     : id();
-  if (conversation.messages.some((message) => message.id === messageId && message.senderId === user.id))
-    return res.json({ conversation });
-  conversation.messages.push({
+  const message = {
     id: messageId,
     senderId: user.id,
     senderRole: "user",
@@ -1699,14 +1710,9 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
     createdAt: now,
     readByUser: true,
     readByAdmin: false,
-  });
-  delete conversation.typingPlaceholder;
-  conversation.updatedAt = now;
-  data.supportTyping = (data.supportTyping || []).filter(
-    (entry) => !(entry.userId === req.userId && entry.senderRole === "user"),
-  );
-  await writeSupport(data);
-  res.json({ conversation });
+  };
+  await appendSupportMessageData({ conversationUserId: user.id, senderId: user.id, conversationId, senderRole: "user", message });
+  res.json({ message, updatedAt: now, conversationId });
 });
 app.patch("/api/support/messages/:messageId", requireUser, async (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
@@ -1739,7 +1745,7 @@ app.delete("/api/support/messages/:messageId", requireUser, async (req, res) => 
 });
 app.get("/api/admin/support", requireAdmin, async (req, res) => {
   const data = req.adminState || await readSupport();
-  if (expireSupportMessages(data)) await writeSupport(data);
+  expireSupportMessages(data);
   const conversations = (data.supportConversations || [])
     .map((conversation) => {
       const user = data.users.find((entry) => entry.id === conversation.userId);
@@ -1774,29 +1780,31 @@ app.get("/api/admin/support", requireAdmin, async (req, res) => {
   res.json(conversations);
 });
 app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
-  const data = req.adminState || await readSupport();
-  let changed = expireSupportMessages(data);
-  const conversation = (data.supportConversations || []).find(
-    (entry) => entry.id === req.params.id,
-  );
-  if (!conversation) {
-    if (changed) await writeSupport(data);
-    return res.status(404).json({ error: "Support conversation not found." });
-  }
+  const data = await readSupportConversationData({ conversationId: req.params.id });
+  const conversation = data.supportConversations[0] || null;
+  if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
+  conversation.messages = (conversation.messages || []).filter((message) => Number.isFinite(Date.parse(message.createdAt)) && Date.now() - Date.parse(message.createdAt) < SUPPORT_MESSAGE_RETENTION_MS);
+  let readChanged = false;
   conversation.messages.forEach((message) => {
     if (message.senderRole === "user" && !message.readByAdmin) {
       message.readByAdmin = true;
-      changed = true;
+      readChanged = true;
     }
   });
-  if (changed) await writeSupport(data);
+  if (readChanged) {
+    conversation.updatedAt = new Date().toISOString();
+    await markSupportMessagesReadData({ conversationId: conversation.id, readerRole: "admin", updatedAt: conversation.updatedAt });
+  }
   const user = data.users.find((entry) => entry.id === conversation.userId);
   res.set("Cache-Control", "no-store");
+  const typing = (data.supportTyping || []).some(
+    (entry) => entry.userId === conversation.userId && entry.senderRole === "user" && supportTypingIsActive(entry),
+  );
+  if (!readChanged && req.query.since === conversation.updatedAt && req.query.after === String(conversation.messages.at(-1)?.id || ""))
+    return res.json({ unchanged: true, typing, user: user ? { name: user.name, email: user.email } : null });
   res.json({
-    conversation,
-    typing: (data.supportTyping || []).some(
-      (entry) => entry.userId === conversation.userId && entry.senderRole === "user" && supportTypingIsActive(entry),
-    ),
+    ...supportConversationUpdate(conversation, req.query.after),
+    typing,
     user: user
       ? { name: user.name, email: user.email }
       : { name: "Deleted account", email: "" },
@@ -1816,17 +1824,17 @@ app.delete("/api/admin/support/:id", requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 app.post("/api/admin/support/:id/typing", requireAdmin, async (req, res) => {
-  const data = req.adminState || await readSupport();
-  const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
+  const data = await readSupportConversationData({ conversationId: req.params.id });
+  const conversation = data.supportConversations[0] || null;
   if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
-  data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
-  data.supportTyping = data.supportTyping.filter(
-    (entry) => !(entry.conversationId === conversation.id && entry.senderRole === "admin" && entry.senderId === req.userId),
-  );
-  if (req.body?.isTyping === true) {
-    data.supportTyping.push({ conversationId: conversation.id, userId: conversation.userId, senderId: req.userId, senderRole: "admin", isTyping: true, updatedAt: new Date().toISOString() });
-  }
-  await writeSupport(data);
+  await updateSupportTypingData({
+    conversationId: conversation.id,
+    userId: conversation.userId,
+    senderId: req.userId,
+    senderRole: "admin",
+    isTyping: req.body?.isTyping === true,
+    updatedAt: new Date().toISOString(),
+  });
   res.json({ ok: true });
 });
 app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
@@ -1837,21 +1845,18 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
     return res
       .status(400)
       .json({ error: "Add a message or a supported image up to 1 MB." });
-  const data = req.adminState || await readSupport();
-  expireSupportMessages(data);
-  const conversation = (data.supportConversations || []).find(
-    (entry) => entry.id === req.params.id,
-  );
+  const data = await readSupportConversationData({ conversationId: req.params.id });
+  const conversation = data.supportConversations[0] || null;
   if (!conversation)
     return res.status(404).json({ error: "Support conversation not found." });
-  const admin = data.users.find((entry) => entry.id === req.userId);
+  const admin = req.adminState.users[0];
   const messageId = /^[a-z0-9-]{16,80}$/i.test(req.body.clientMessageId || "")
     ? req.body.clientMessageId
     : id();
-  if (conversation.messages.some((message) => message.id === messageId && message.senderId === admin.id))
-    return res.json({ conversation });
+  const existingMessage = conversation.messages.find((message) => message.id === messageId && message.senderId === admin.id);
+  if (existingMessage) return res.json({ message: existingMessage, updatedAt: conversation.updatedAt, conversationId: conversation.id });
   const now = new Date().toISOString();
-  conversation.messages.push({
+  const message = {
     id: messageId,
     senderId: admin.id,
     senderRole: "admin",
@@ -1861,14 +1866,12 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
     createdAt: now,
     readByUser: false,
     readByAdmin: true,
-  });
+  };
+  conversation.messages.push(message);
   delete conversation.typingPlaceholder;
   conversation.updatedAt = now;
-  data.supportTyping = (data.supportTyping || []).filter(
-    (entry) => !(entry.conversationId === conversation.id && entry.senderId === req.userId && entry.senderRole === "admin"),
-  );
-  await writeSupport(data);
-  res.json({ conversation });
+  await appendSupportMessageData({ conversationUserId: conversation.userId, senderId: admin.id, conversationId: conversation.id, senderRole: "admin", message, createIfMissing: false });
+  res.json({ message, updatedAt: now, conversationId: conversation.id });
 });
 app.patch("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";

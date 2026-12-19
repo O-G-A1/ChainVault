@@ -3864,6 +3864,35 @@ function configureSupportComposer(inputId, buttonId) {
 }
 let activeSupportConversation = null;
 let activeAdminSupportConversation = null;
+function mergeSupportConversation(current, update) {
+  if (!update) return current;
+  if (!update.partial || !current) {
+    const full = { ...update };
+    delete full.partial;
+    return full;
+  }
+  const messages = [...(current.messages || [])];
+  const indexes = new Map(messages.map((message, index) => [String(message.id), index]));
+  for (const message of update.messages || []) {
+    const index = indexes.get(String(message.id));
+    if (index === undefined) {
+      indexes.set(String(message.id), messages.length);
+      messages.push(message);
+    } else messages[index] = { ...messages[index], ...message };
+  }
+  const merged = { ...current, ...update, messages };
+  delete merged.partial;
+  return merged;
+}
+function mergeSupportMessage(current, message, updatedAt, conversationId) {
+  if (!message) return current;
+  const conversation = current || { id: conversationId, messages: [] };
+  const messages = [...(conversation.messages || [])];
+  const index = messages.findIndex((entry) => String(entry.id) === String(message.id));
+  if (index < 0) messages.push(message);
+  else messages[index] = { ...messages[index], ...message };
+  return { ...conversation, id: conversationId || conversation.id, updatedAt: updatedAt || conversation.updatedAt, messages };
+}
 async function support() {
   const routeVersion = navigationVersion;
   if (supportChatTimer) clearInterval(supportChatTimer);
@@ -3877,8 +3906,10 @@ async function support() {
   configureSupportSound();
   renderSupportMessages("supportMessages", [], "user", true);
   refreshSupportBadges();
-  supportChatTimer = setInterval(refreshSupportConversation, 1500);
+  supportChatTimer = setInterval(refreshSupportConversation, 500);
   await finishNavTransition("support");
+  const chatState = supportChatRenderState.user;
+  chatState.inFlight = true;
   try {
     const response = await api("/api/support/conversation");
     if (routeVersion !== navigationVersion || !document.getElementById("supportMessages")) return;
@@ -3887,7 +3918,7 @@ async function support() {
     renderSupportMessages("supportMessages", activeSupportConversation?.messages || [], "user", true);
   } catch (error) {
     if (routeVersion === navigationVersion) showNotice(error.message, "Chat history couldn’t be loaded");
-  }
+  } finally { chatState.inFlight = false; }
 }
 async function refreshSupportConversation() {
   if (document.visibilityState !== "visible" || !document.getElementById("supportMessages")) return;
@@ -3897,10 +3928,19 @@ async function refreshSupportConversation() {
   state.pollController = new AbortController();
   const revision = state.revision;
   try {
-    const response = await api("/api/support/conversation", { signal: state.pollController.signal });
+    const params = new URLSearchParams();
+    params.set("since", activeSupportConversation?.updatedAt || "none");
+    const lastMessageId = activeSupportConversation?.messages?.at(-1)?.id;
+    params.set("after", lastMessageId || "");
+    const query = params.toString();
+    const response = await api(`/api/support/conversation${query ? `?${query}` : ""}`, { signal: state.pollController.signal });
     if (revision !== state.revision || !document.getElementById("supportMessages")) return;
-    activeSupportConversation = response.conversation;
-    const confirmedIds = new Set((response.conversation?.messages || []).map((message) => String(message.id)));
+    if (response.unchanged) {
+      updateSupportTypingIndicator("user", response.typing);
+      return;
+    }
+    activeSupportConversation = mergeSupportConversation(activeSupportConversation, response.conversation);
+    const confirmedIds = new Set((activeSupportConversation?.messages || []).map((message) => String(message.id)));
     for (const [id, pending] of state.pending) {
       if (confirmedIds.has(String(id))) {
         state.pending.delete(id);
@@ -3958,8 +3998,8 @@ async function sendSupportMessage(event) {
       body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }),
     });
     supportChatRenderState.user.revision += 1;
-    activeSupportConversation = response.conversation;
-    const committed = (response.conversation?.messages || []).some((message) => String(message.id) === String(clientMessageId));
+    activeSupportConversation = mergeSupportMessage(activeSupportConversation, response.message, response.updatedAt, response.conversationId);
+    const committed = String(response.message?.id) === String(clientMessageId);
     if (committed) {
       supportChatRenderState.user.pending.delete(clientMessageId);
       delete supportMessageRetries.supportMessageInput;
@@ -3969,7 +4009,7 @@ async function sendSupportMessage(event) {
     }
     renderSupportMessages(
       "supportMessages",
-      activeSupportConversation.messages,
+      activeSupportConversation?.messages || [],
       "user",
       true,
     );
@@ -5899,7 +5939,7 @@ async function openAdminSupport(id) {
     );
     refreshSupportBadges();
     if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
-    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 1500);
+    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 500);
   } catch (error) {
     const messages = document.getElementById("adminSupportMessages");
     if (messages) messages.innerHTML = `<p class="support-empty">${escapeHtml(error.message)} <button type="button" onclick="openAdminSupport('${escapeHtml(id)}')">Retry</button></p><div class="support-typing-indicator" id="supportTypingIndicator" hidden></div>`;
@@ -5918,13 +5958,22 @@ async function refreshAdminSupportChat() {
   state.pollController = new AbortController();
   const revision = state.revision;
   try {
+    const params = new URLSearchParams();
+    params.set("since", activeAdminSupportConversation?.updatedAt || "none");
+    const lastMessageId = activeAdminSupportConversation?.messages?.at(-1)?.id;
+    params.set("after", lastMessageId || "");
+    const query = params.toString();
     const response = await api(
-      `/api/admin/support/${encodeURIComponent(adminSupportConversationId)}`,
+      `/api/admin/support/${encodeURIComponent(adminSupportConversationId)}${query ? `?${query}` : ""}`,
       { signal: state.pollController.signal },
     );
     if (revision !== state.revision || !document.getElementById("adminSupportMessages")) return;
-    activeAdminSupportConversation = response.conversation;
-    const confirmedIds = new Set((response.conversation?.messages || []).map((message) => String(message.id)));
+    if (response.unchanged) {
+      updateSupportTypingIndicator("admin", response.typing);
+      return;
+    }
+    activeAdminSupportConversation = mergeSupportConversation(activeAdminSupportConversation, response.conversation);
+    const confirmedIds = new Set((activeAdminSupportConversation?.messages || []).map((message) => String(message.id)));
     for (const [id] of state.pending) {
       if (confirmedIds.has(String(id))) {
         state.pending.delete(id);
@@ -5934,7 +5983,7 @@ async function refreshAdminSupportChat() {
     updateSupportTypingIndicator("admin", response.typing);
     renderSupportMessages(
       "adminSupportMessages",
-      response.conversation.messages,
+      activeAdminSupportConversation.messages,
       "admin",
     );
   } catch (error) {
@@ -6001,8 +6050,8 @@ async function sendAdminSupportReply(event) {
       { method: "POST", body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }) },
     );
     supportChatRenderState.admin.revision += 1;
-    activeAdminSupportConversation = response.conversation;
-    const committed = (response.conversation?.messages || []).some((message) => String(message.id) === String(clientMessageId));
+    activeAdminSupportConversation = mergeSupportMessage(activeAdminSupportConversation, response.message, response.updatedAt, response.conversationId);
+    const committed = String(response.message?.id) === String(clientMessageId);
     if (committed) {
       supportChatRenderState.admin.pending.delete(clientMessageId);
       delete supportMessageRetries.adminSupportReply;
@@ -6012,7 +6061,7 @@ async function sendAdminSupportReply(event) {
     }
     renderSupportMessages(
       "adminSupportMessages",
-      response.conversation.messages,
+      activeAdminSupportConversation?.messages || [],
       "admin",
       true,
     );
