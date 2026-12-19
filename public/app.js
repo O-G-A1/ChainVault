@@ -5873,7 +5873,21 @@ async function refreshAdminSupportChat() {
       response.conversation.messages,
       "admin",
     );
-  } catch {} finally { state.inFlight = false; }
+  } catch (error) {
+    if (error.message === "Support conversation not found.") {
+      if (supportTypingTimer && supportTypingRole === "admin") {
+        clearTimeout(supportTypingTimer);
+        supportTypingTimer = null;
+        supportTypingActive = false;
+        supportTypingRole = null;
+      }
+      document.getElementById("adminSupportModal")?.remove();
+      adminSupportConversationId = null;
+      if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
+      adminSupportChatTimer = null;
+      refreshAdminSupportInbox();
+    }
+  } finally { state.inFlight = false; }
 }
 function closeAdminSupport() {
   document.getElementById("adminSupportModal")?.remove();

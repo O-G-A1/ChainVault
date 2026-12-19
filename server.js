@@ -1755,8 +1755,10 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
   const conversation = (data.supportConversations || []).find(
     (entry) => entry.id === req.params.id,
   );
-  if (!conversation)
+  if (!conversation) {
+    if (changed) await write(data);
     return res.status(404).json({ error: "Support conversation not found." });
+  }
   conversation.messages.forEach((message) => {
     if (message.senderRole === "user" && !message.readByAdmin) {
       message.readByAdmin = true;
