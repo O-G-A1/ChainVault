@@ -6,6 +6,10 @@ import { fileURLToPath } from "url";
 import {
   readData as read,
   readSupportData as readSupport,
+  readSupportConversationData,
+  appendSupportMessageData,
+  updateSupportTypingData,
+  markSupportMessagesReadData,
   writeData as write,
   writeSupportData as writeSupport,
   ensureInitialData,
@@ -165,6 +169,15 @@ const expireSupportMessages = (data, now = Date.now()) => {
   }
   return changed;
 };
+function supportConversationUpdate(conversation, afterId) {
+  if (!conversation || !afterId) return { conversation };
+  const messages = conversation.messages || [];
+  const cursor = messages.findIndex((message) => String(message.id) === String(afterId));
+  if (cursor < 0) return { conversation };
+  if (cursor === messages.length - 1) return { conversation };
+  const updates = messages.slice(cursor + 1);
+  return { partial: true, conversation: { ...conversation, messages: updates } };
+}
 
 const sessionUser = async (req) => {
   const token = (req.headers.authorization || "").replace("Bearer ", "");
@@ -1617,45 +1630,39 @@ app.get("/api/support/unread", requireUser, async (req, res) => {
   res.json({ userUnread, adminUnread: 0 });
 });
 app.get("/api/support/conversation", requireUser, async (req, res) => {
-  const data = await readSupport();
-  data.supportConversations ||= [];
+  const selected = await readSupportConversationData(req.userId);
+  const data = { supportConversations: selected.conversation ? [selected.conversation] : [], supportTyping: selected.supportTyping };
   let changed = expireSupportMessages(data);
-  const conversation =
-    data.supportConversations.find((entry) => entry.userId === req.userId) ||
-    null;
+  const conversation = data.supportConversations[0] || null;
+  let readChanged = false;
   (conversation?.messages || []).forEach((message) => {
     if (message.senderRole === "admin" && !message.readByUser) {
       message.readByUser = true;
       changed = true;
+      readChanged = true;
     }
   });
-  if (changed) await writeSupport(data);
+  if (readChanged) {
+    conversation.updatedAt = new Date().toISOString();
+    await markSupportMessagesReadData({ userId: req.userId, readerRole: "user", updatedAt: conversation.updatedAt });
+  }
   res.set("Cache-Control", "no-store");
   const typing = (data.supportTyping || []).some(
     (entry) => entry.userId === req.userId && entry.senderRole === "admin" && supportTypingIsActive(entry),
   );
-  res.json({ conversation, typing });
+  if (!changed && conversation && req.query.since === conversation.updatedAt && req.query.after === String(conversation.messages.at(-1)?.id || ""))
+    return res.json({ unchanged: true, typing });
+  res.json({ ...supportConversationUpdate(conversation, req.query.after), typing });
 });
 app.post("/api/support/typing", requireUser, async (req, res) => {
-  const data = await readSupport();
-  data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
-  data.supportConversations ||= [];
-  let conversation = data.supportConversations.find((entry) => entry.userId === req.userId);
-  data.supportTyping = data.supportTyping.filter(
-    (entry) => !(entry.userId === req.userId && entry.senderRole === "user"),
-  );
-  if (req.body?.isTyping === true) {
-    const now = new Date().toISOString();
-    if (!conversation) {
-      conversation = { id: id(), userId: req.userId, createdAt: now, updatedAt: now, messages: [], typingPlaceholder: true };
-      data.supportConversations.push(conversation);
-    }
-    if (conversation.typingPlaceholder) conversation.updatedAt = now;
-    data.supportTyping.push({ conversationId: conversation.id, userId: req.userId, senderId: req.userId, senderRole: "user", isTyping: true, updatedAt: now });
-  } else if (conversation?.typingPlaceholder) {
-    conversation.updatedAt = new Date().toISOString();
-  }
-  await writeSupport(data);
+  await updateSupportTypingData({
+    conversationId: "",
+    userId: req.userId,
+    senderId: req.userId,
+    senderRole: "user",
+    isTyping: req.body?.isTyping === true,
+    updatedAt: new Date().toISOString(),
+  });
   res.json({ ok: true });
 });
 app.post("/api/support/messages", requireUser, async (req, res) => {
@@ -1705,6 +1712,19 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
   data.supportTyping = (data.supportTyping || []).filter(
     (entry) => !(entry.userId === req.userId && entry.senderRole === "user"),
   );
+  const persisted = await appendSupportMessageData({
+    userId: conversation.userId,
+    conversationId: conversation.id,
+    senderId: user.id,
+    senderRole: "user",
+    message: conversation.messages.at(-1),
+  });
+  if (persisted) {
+    return res.json({
+      conversation: { ...conversation, partial: true, messages: [conversation.messages.at(-1)] },
+      typing: false,
+    });
+  }
   await writeSupport(data);
   res.json({ conversation });
 });
@@ -1783,20 +1803,28 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
     if (changed) await writeSupport(data);
     return res.status(404).json({ error: "Support conversation not found." });
   }
+  let readChanged = false;
   conversation.messages.forEach((message) => {
     if (message.senderRole === "user" && !message.readByAdmin) {
       message.readByAdmin = true;
       changed = true;
+      readChanged = true;
     }
   });
-  if (changed) await writeSupport(data);
+  if (readChanged) {
+    conversation.updatedAt = new Date().toISOString();
+    await markSupportMessagesReadData({ conversationId: conversation.id, readerRole: "admin", updatedAt: conversation.updatedAt });
+  }
   const user = data.users.find((entry) => entry.id === conversation.userId);
   res.set("Cache-Control", "no-store");
+  const typing = (data.supportTyping || []).some(
+    (entry) => entry.userId === conversation.userId && entry.senderRole === "user" && supportTypingIsActive(entry),
+  );
+  if (!changed && req.query.since === conversation.updatedAt && req.query.after === String(conversation.messages.at(-1)?.id || ""))
+    return res.json({ unchanged: true, typing, user: user ? { name: user.name, email: user.email } : null });
   res.json({
-    conversation,
-    typing: (data.supportTyping || []).some(
-      (entry) => entry.userId === conversation.userId && entry.senderRole === "user" && supportTypingIsActive(entry),
-    ),
+    ...supportConversationUpdate(conversation, req.query.after),
+    typing,
     user: user
       ? { name: user.name, email: user.email }
       : { name: "Deleted account", email: "" },
@@ -1819,14 +1847,14 @@ app.post("/api/admin/support/:id/typing", requireAdmin, async (req, res) => {
   const data = req.adminState || await readSupport();
   const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
   if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
-  data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
-  data.supportTyping = data.supportTyping.filter(
-    (entry) => !(entry.conversationId === conversation.id && entry.senderRole === "admin" && entry.senderId === req.userId),
-  );
-  if (req.body?.isTyping === true) {
-    data.supportTyping.push({ conversationId: conversation.id, userId: conversation.userId, senderId: req.userId, senderRole: "admin", isTyping: true, updatedAt: new Date().toISOString() });
-  }
-  await writeSupport(data);
+  await updateSupportTypingData({
+    conversationId: conversation.id,
+    userId: conversation.userId,
+    senderId: req.userId,
+    senderRole: "admin",
+    isTyping: req.body?.isTyping === true,
+    updatedAt: new Date().toISOString(),
+  });
   res.json({ ok: true });
 });
 app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
@@ -1867,6 +1895,16 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
   data.supportTyping = (data.supportTyping || []).filter(
     (entry) => !(entry.conversationId === conversation.id && entry.senderId === req.userId && entry.senderRole === "admin"),
   );
+  const message = conversation.messages.at(-1);
+  const persisted = await appendSupportMessageData({
+    userId: conversation.userId,
+    conversationId: conversation.id,
+    senderId: admin.id,
+    senderRole: "admin",
+    message,
+  });
+  if (persisted)
+    return res.json({ conversation: { ...conversation, partial: true, messages: [message] }, typing: false });
   await writeSupport(data);
   res.json({ conversation });
 });
@@ -2023,6 +2061,59 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
       lastLoginAt: user.lastLoginAt || null,
     })),
   );
+});
+app.get("/api/admin/bootstrap", requireAdmin, async (req, res) => {
+  const data = req.adminState || await read();
+  const legacyCreditsChanged = data.users.reduce(
+    (changed, user) => migrateLegacyMemeCredits(user) || changed,
+    false,
+  );
+  const balancesChanged = syncStoredUserBalances(data) || legacyCreditsChanged;
+  if (balancesChanged) await write(data);
+  expireSupportMessages(data);
+  const userById = new Map(data.users.map((user) => [user.id, user]));
+  const supportConversations = (data.supportConversations || [])
+    .map((conversation) => {
+      const user = userById.get(conversation.userId);
+      const lastMessage = conversation.messages.at(-1) || null;
+      return {
+        id: conversation.id,
+        userId: conversation.userId,
+        user: user ? { name: user.name, email: user.email } : { name: "Deleted account", email: "" },
+        createdAt: conversation.createdAt,
+        updatedAt: conversation.updatedAt,
+        lastMessage: lastMessage ? {
+          text: lastMessage.deletedAt ? "Message deleted" : lastMessage.text,
+          image: Boolean(lastMessage.image),
+          senderRole: lastMessage.senderRole,
+          createdAt: lastMessage.createdAt,
+        } : null,
+        isTyping: (data.supportTyping || []).some((entry) => entry.userId === conversation.userId && entry.senderRole === "user" && supportTypingIsActive(entry)),
+        unreadCount: conversation.messages.filter((message) => message.senderRole === "user" && !message.readByAdmin).length,
+      };
+    })
+    .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt));
+  res.json({
+    users: data.users.map((user) => ({ ...publicUser(user), lastLoginAt: user.lastLoginAt || null })),
+    deposits: (data.depositRequests || []).map((request) => ({ ...request, user: publicUser(userById.get(request.userId)) })),
+    withdrawals: (data.withdrawalRequests || []).map((request) => ({ ...request, user: publicUser(userById.get(request.userId)) })),
+    supportConversations,
+    referrals: (data.referralRequests || []).map((request) => ({
+      ...request,
+      referrer: userById.has(request.referrerId) ? ((user) => ({ id: user.id, name: user.name, email: user.email }))(userById.get(request.referrerId)) : null,
+      referred: userById.has(request.referredId) ? ((user) => ({ id: user.id, name: user.name, email: user.email }))(userById.get(request.referredId)) : null,
+    })),
+    reliefRequests: (data.cryptoReliefRequests || []).map((request) => {
+      const user = userById.get(request.userId);
+      const largestTransaction = request.largestTransaction || request.largestTransactionAmount || request.transactionAmount || "";
+      return {
+        ...request,
+        largestTransaction,
+        largestTransactionAmount: largestTransaction,
+        user: user ? { id: user.id, name: user.name, email: user.email } : null,
+      };
+    }),
+  });
 });
 app.get("/api/admin/users/:id/earn-trades", requireAdmin, async (req, res) => {
   const data = await read();

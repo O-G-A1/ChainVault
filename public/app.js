@@ -3913,7 +3913,7 @@ async function support() {
   try {
     const response = await api("/api/support/conversation");
     if (routeVersion !== navigationVersion || !document.getElementById("supportMessages")) return;
-    activeSupportConversation = response.conversation;
+    activeSupportConversation = mergeSupportConversation(activeSupportConversation, response.conversation);
     updateSupportTypingIndicator("user", response.typing);
     renderSupportMessages("supportMessages", activeSupportConversation?.messages || [], "user", true);
   } catch (error) {
@@ -3998,7 +3998,7 @@ async function sendSupportMessage(event) {
       body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }),
     });
     supportChatRenderState.user.revision += 1;
-    activeSupportConversation = response.conversation;
+    activeSupportConversation = mergeSupportConversation(activeSupportConversation, response.conversation);
     const committed = (response.conversation?.messages || []).some((message) => String(message.id) === String(clientMessageId));
     if (committed) {
       supportChatRenderState.user.pending.delete(clientMessageId);
@@ -5778,36 +5778,8 @@ async function submitWallet(type) {
 }
 async function admin() {
   const routeVersion = navigationVersion;
-  shell(
-    `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header><div id="adminSupportSlot"><section class="card"><h3>Loading customer care…</h3></section></div><div id="adminDeferred"><section class="card"><h3>Loading account activity…</h3></section></div>`,
-    "admin",
-  );
-  await finishNavTransition("admin");
   try {
-    const supportPromise = api("/api/admin/support");
-    const otherDataPromise = Promise.all([
-      api("/api/admin/users"),
-      api("/api/admin/deposits"),
-      api("/api/admin/withdrawals"),
-      api("/api/admin/referrals"),
-      api("/api/admin/crypto-relief"),
-    ]);
-    otherDataPromise.catch(() => {});
-    const supportConversations = await supportPromise;
-    if (routeVersion !== navigationVersion) return;
-    const supportSlot = document.getElementById("adminSupportSlot");
-    if (supportSlot) supportSlot.innerHTML = adminSupportInbox(supportConversations);
-    let otherData;
-    try {
-      otherData = await otherDataPromise;
-    } catch (error) {
-      if (routeVersion === navigationVersion) {
-        const deferred = document.getElementById("adminDeferred");
-        if (deferred) deferred.innerHTML = `<section class="card"><p class="error">${escapeHtml(error.message)}</p><button class="primary" onclick="admin()">Retry account activity</button></section>`;
-      }
-      return;
-    }
-    const [allUsers, deposits, withdrawals, referrals, reliefRequests] = otherData;
+    const { users: allUsers, deposits, withdrawals, supportConversations, referrals, reliefRequests } = await api("/api/admin/bootstrap");
     if (routeVersion !== navigationVersion) return;
     users = allUsers;
     const customers = users.filter((user) => user.role !== "admin");
@@ -5817,8 +5789,10 @@ async function admin() {
           `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span></td><td>${escapeHtml(user.createdAt)}</td><td>${user.lastLoginAt ? `<time class="admin-last-login" data-timeago="${escapeHtml(user.lastLoginAt)}" datetime="${escapeHtml(user.lastLoginAt)}" title="${escapeHtml(new Date(user.lastLoginAt).toLocaleString())}">${timeAgo(user.lastLoginAt)}</time>` : '<span class="small">Never</span>'}</td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`,
       )
       .join("");
-    const deferred = document.getElementById("adminDeferred");
-    if (deferred) deferred.innerHTML = `${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Last sign-in</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`;
+    shell(
+      `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header>${adminSupportInbox(supportConversations)}${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Last sign-in</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`,
+      "admin",
+    );
     startTimeRefresh();
     await finishNavTransition("admin");
   } catch (error) {
@@ -5925,7 +5899,7 @@ async function openAdminSupport(id) {
   try {
     const response = await api(`/api/admin/support/${encodeURIComponent(id)}`);
     if (adminSupportConversationId !== id || !document.getElementById("adminSupportModal")) return;
-    activeAdminSupportConversation = response.conversation;
+    activeAdminSupportConversation = mergeSupportConversation(activeAdminSupportConversation, response.conversation);
     const title = document.getElementById("adminSupportTitle");
     const detail = document.querySelector("#adminSupportModal .support-agent-copy span");
     if (title) title.textContent = response.user.name;
@@ -6050,7 +6024,7 @@ async function sendAdminSupportReply(event) {
       { method: "POST", body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }) },
     );
     supportChatRenderState.admin.revision += 1;
-    activeAdminSupportConversation = response.conversation;
+    activeAdminSupportConversation = mergeSupportConversation(activeAdminSupportConversation, response.conversation);
     const committed = (response.conversation?.messages || []).some((message) => String(message.id) === String(clientMessageId));
     if (committed) {
       supportChatRenderState.admin.pending.delete(clientMessageId);
