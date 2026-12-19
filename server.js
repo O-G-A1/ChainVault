@@ -9,10 +9,36 @@ import {
   ensureInitialData,
   reserveUsername,
   releaseUsername,
+  touchSession,
+  saveSession,
+  removeLegacySession,
+  deleteSession,
 } from "./lib/mongoStorage.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const app = express();
+const asyncRoute = (handler) => (req, res, next) => {
+  try {
+    Promise.resolve(handler(req, res, next)).catch(next);
+  } catch (error) {
+    next(error);
+  }
+};
+// Express 4 does not forward rejected promises from async route handlers.
+for (const method of ["get", "post", "put", "patch", "delete"]) {
+  const register = app[method].bind(app);
+  app[method] = (route, ...handlers) =>
+    register(
+      route,
+      ...handlers.map((handler) =>
+        Array.isArray(handler)
+          ? handler.map((entry) => typeof entry === "function" ? asyncRoute(entry) : entry)
+          : typeof handler === "function" && handler.length !== 4
+            ? asyncRoute(handler)
+            : handler,
+      ),
+    );
+}
 const DATA_FILE = path.join(__dirname, "data.json");
 const EMAIL_TO = process.env.EMAIL_TO || "paymentintel@gmail.com";
 const EMAIL_FROM = process.env.EMAIL_FROM;
@@ -20,6 +46,20 @@ const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const SESSION_IDLE_MS = 60 * 60 * 1000;
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(__dirname, "public")));
+
+// Vercel imports this module instead of starting server.js directly, so ensure
+// the state document exists on the first API request in each warm instance.
+let apiInitialization;
+app.use("/api", asyncRoute(async (_req, _res, next) => {
+  if (!apiInitialization) {
+    apiInitialization = ensureInitialData(INITIAL_DATA).catch((error) => {
+      apiInitialization = null;
+      throw error;
+    });
+  }
+  await apiInitialization;
+  next();
+}));
 
 // Support requests all update the shared application document. Keep concurrent
 // polls and sends in order within this process so an older snapshot cannot
@@ -111,23 +151,23 @@ const expireSupportMessages = (data, now = Date.now()) => {
 
 const sessionUser = async (req) => {
   const token = (req.headers.authorization || "").replace("Bearer ", "");
-  const data = await read();
-  const session = data.sessions[token];
-  if (!session) return null;
-
-  // Migrate existing string sessions and expire sessions after one hour idle.
-  const userId = typeof session === "string" ? session : session.userId;
-  const lastActivityAt =
-    typeof session === "string" ? Date.now() : session.lastActivityAt;
   const now = Date.now();
+  const storedSession = await touchSession(token, now, SESSION_IDLE_MS);
+  if (storedSession?.userId) return storedSession.userId;
+
+  // Migrate sessions from the legacy app-state document the first time they
+  // are used. Later requests only touch the dedicated session document.
+  const data = await read();
+  const session = data?.sessions?.[token];
+  if (!session) return null;
+  const userId = typeof session === "string" ? session : session.userId;
+  const lastActivityAt = typeof session === "string" ? now : session.lastActivityAt;
   if (!userId || !lastActivityAt || now - lastActivityAt >= SESSION_IDLE_MS) {
-    delete data.sessions[token];
-    await write(data);
+    await removeLegacySession(token);
     return null;
   }
-
-  data.sessions[token] = { userId, lastActivityAt: now };
-  await write(data);
+  await saveSession(token, userId, now);
+  await removeLegacySession(token);
   return userId;
 };
 const requireUser = async (req, res, next) => {
@@ -1294,8 +1334,8 @@ app.post("/api/auth/signup", async (req, res) => {
   };
   data.users.push(user);
   const token = id();
-  data.sessions[token] = { userId: user.id, lastActivityAt: Date.now() };
   await write(data);
+  await saveSession(token, user.id, Date.now());
   try {
     await notifyNewSignup(user);
   } catch (error) {
@@ -1324,20 +1364,22 @@ app.post("/api/auth/login", async (req, res) => {
   if (!user.password.includes(":")) user.password = hash(req.body.password);
   if (!Array.isArray(user.stakes)) user.stakes = [];
   user.lastLoginAt = new Date().toISOString();
-  const market = await currentMarketPrices();
+  // Authentication should not wait for the external market provider. Use the
+  // latest in-process quote when available, otherwise the built-in snapshot.
+  const market = MARKET_CACHE.prices && Date.now() < MARKET_CACHE.expiresAt
+    ? MARKET_CACHE.prices
+    : Object.fromEntries(
+        Object.entries(PRICES).map(([symbol, usd]) => [symbol, { usd, change: 0 }]),
+      );
   processMaturedStakes(user, market);
   processMaturedAiTradeRewards(user, market);
   const token = id();
-  data.sessions[token] = { userId: user.id, lastActivityAt: Date.now() };
   await write(data);
+  await saveSession(token, user.id, Date.now());
   res.json({ token, user: publicUser(user) });
 });
 app.post("/api/auth/logout", requireUser, async (req, res) => {
-  const data = await read();
-  delete data.sessions[
-    (req.headers.authorization || "").replace("Bearer ", "")
-  ];
-  await write(data);
+  await deleteSession((req.headers.authorization || "").replace("Bearer ", ""));
   res.json({ ok: true });
 });
 app.post("/api/auth/heartbeat", requireUser, (_req, res) => {
@@ -3507,6 +3549,14 @@ app.post("/api/earn/game/flip", requireUser, async (req, res) => {
 });
 const moneyValue = (value) =>
   `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = Number(error.statusCode || error.status);
+  console.error(`Request failed for ${req.method} ${req.path}:`, error.message || error);
+  res.status(status >= 400 && status < 600 ? status : 500).json({
+    error: status >= 400 && status < 500 ? error.message : "The request could not be completed. Please try again.",
+  });
+});
 const isMain = import.meta.url === `file://${process.argv[1]}`;
 if (isMain) {
   const port = process.env.PORT || 3000;

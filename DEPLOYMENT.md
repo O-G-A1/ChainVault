@@ -15,7 +15,8 @@ Important: persistent data storage
 - Create a MongoDB Atlas cluster and database user.
 - Set `MONGODB_URI` in Vercel, along with optional `MONGODB_DB` and `MONGODB_COLL` values.
 
-- The app stores its state in one document with `_id: "main"`.
+- Account and application state remains in the document with `_id: "main"`.
+- Login sessions are stored in a separate `${MONGODB_COLL}_sessions` collection. Existing sessions in the legacy state document are moved to that collection when first used. The MongoDB database user must have read/write access so MongoDB can create this collection automatically.
 
 2. Deploy to Vercel (serverless)
 
