@@ -7,6 +7,7 @@ import {
   readData as read,
   readSupportData as readSupport,
   readSupportConversationData,
+  readAdminSupportConversationData,
   appendSupportMessageData,
   updateSupportTypingData,
   markSupportMessagesReadData,
@@ -176,7 +177,10 @@ function supportConversationUpdate(conversation, afterId) {
   if (cursor < 0) return { conversation };
   if (cursor === messages.length - 1) return { conversation };
   const updates = messages.slice(cursor + 1);
-  return { partial: true, conversation: { ...conversation, messages: updates } };
+  // `mergeSupportConversation` uses the nested flag to append a tail. Marking
+  // only the outer response made clients treat this short tail as full
+  // history, replacing the messages already on screen.
+  return { conversation: { ...conversation, partial: true, messages: updates } };
 }
 
 const sessionUser = async (req) => {
@@ -215,7 +219,10 @@ const requireAdmin = async (req, res, next) => {
   if (!userId)
     return res.status(403).json({ error: "Admin access required." });
   const supportRequest = /^\/api\/admin\/support(?:\/|$)/.test(req.path);
-  const data = supportRequest ? await readSupport() : await read();
+  const singleConversationPoll = supportRequest && req.method === "GET" && /^\/api\/admin\/support\/[^/]+$/.test(req.path);
+  const data = singleConversationPoll
+    ? await readAdminSupportConversationData(userId, decodeURIComponent(req.path.split("/").at(-1)))
+    : supportRequest ? await readSupport() : await read();
   const user = data.users.find((u) => u.id === userId);
   if (!user || user.role !== "admin")
     return res.status(403).json({ error: "Admin access required." });
