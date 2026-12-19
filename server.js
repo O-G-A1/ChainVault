@@ -6,8 +6,6 @@ import { fileURLToPath } from "url";
 import {
   readData as read,
   readSupportData as readSupport,
-  readSupportConversationData,
-  readAdminSupportConversationData,
   appendSupportMessageData,
   updateSupportTypingData,
   markSupportMessagesReadData,
@@ -219,10 +217,7 @@ const requireAdmin = async (req, res, next) => {
   if (!userId)
     return res.status(403).json({ error: "Admin access required." });
   const supportRequest = /^\/api\/admin\/support(?:\/|$)/.test(req.path);
-  const singleConversationPoll = supportRequest && req.method === "GET" && /^\/api\/admin\/support\/[^/]+$/.test(req.path);
-  const data = singleConversationPoll
-    ? await readAdminSupportConversationData(userId, decodeURIComponent(req.path.split("/").at(-1)))
-    : supportRequest ? await readSupport() : await read();
+  const data = supportRequest ? await readSupport() : await read();
   const user = data.users.find((u) => u.id === userId);
   if (!user || user.role !== "admin")
     return res.status(403).json({ error: "Admin access required." });
@@ -1637,10 +1632,10 @@ app.get("/api/support/unread", requireUser, async (req, res) => {
   res.json({ userUnread, adminUnread: 0 });
 });
 app.get("/api/support/conversation", requireUser, async (req, res) => {
-  const selected = await readSupportConversationData(req.userId);
-  const data = { supportConversations: selected.conversation ? [selected.conversation] : [], supportTyping: selected.supportTyping };
+  const data = await readSupport();
+  data.supportConversations ||= [];
   let changed = expireSupportMessages(data);
-  const conversation = data.supportConversations[0] || null;
+  const conversation = data.supportConversations.find((entry) => entry.userId === req.userId) || null;
   let readChanged = false;
   (conversation?.messages || []).forEach((message) => {
     if (message.senderRole === "admin" && !message.readByUser) {
