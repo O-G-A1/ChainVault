@@ -3530,9 +3530,11 @@ function shell(body, tab = "dashboard") {
   localizeApp(app);
   refreshSupportBadges();
   if (!supportBadgeTimer)
-    supportBadgeTimer = setInterval(refreshSupportBadges, 20000);
+    supportBadgeTimer = setInterval(refreshSupportBadges, 30000);
   if (tab === "admin" && !adminSupportInboxTimer)
-    adminSupportInboxTimer = setInterval(refreshAdminSupportInbox, 12000);
+    adminSupportInboxTimer = setInterval(() => {
+      if (!adminSupportConversationId) refreshAdminSupportInbox();
+    }, 30000);
 }
 function setNavBadge(id, count) {
   const badge = document.getElementById(id);
@@ -3882,7 +3884,7 @@ async function support() {
     configureSupportComposer("supportMessageInput", "supportSendButton");
     configureSupportSound();
     refreshSupportBadges();
-    supportChatTimer = setInterval(refreshSupportConversation, 5000);
+    supportChatTimer = setInterval(refreshSupportConversation, 12000);
   } catch (error) {
     if (routeVersion !== navigationVersion) return;
     shell(
@@ -5844,8 +5846,7 @@ async function openAdminSupport(id) {
     configureSupportSound();
     refreshSupportBadges();
     if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
-    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 5000);
-    refreshAdminSupportInbox();
+    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 12000);
   } catch (error) {
     showNotice(error.message);
   }
@@ -5880,6 +5881,7 @@ function closeAdminSupport() {
   adminSupportConversationId = null;
   if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
   adminSupportChatTimer = null;
+  refreshAdminSupportInbox();
 }
 async function sendAdminSupportReply(event) {
   event.preventDefault();

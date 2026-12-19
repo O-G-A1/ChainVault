@@ -196,12 +196,15 @@ const requireUser = async (req, res, next) => {
   next();
 };
 const requireAdmin = async (req, res, next) => {
-  const data = await read(),
-    userId = await sessionUser(req),
-    user = data.users.find((u) => u.id === userId);
+  const userId = await sessionUser(req);
+  if (!userId)
+    return res.status(403).json({ error: "Admin access required." });
+  const data = await read();
+  const user = data.users.find((u) => u.id === userId);
   if (!user || user.role !== "admin")
     return res.status(403).json({ error: "Admin access required." });
   req.userId = userId;
+  req.adminState = data;
   next();
 };
 
@@ -1710,8 +1713,8 @@ app.delete("/api/support/messages/:messageId", requireUser, async (req, res) => 
   await write(data);
   res.json({ conversation });
 });
-app.get("/api/admin/support", requireAdmin, async (_req, res) => {
-  const data = await read();
+app.get("/api/admin/support", requireAdmin, async (req, res) => {
+  const data = req.adminState || await read();
   if (expireSupportMessages(data)) await write(data);
   const conversations = (data.supportConversations || [])
     .map((conversation) => {
@@ -1747,7 +1750,7 @@ app.get("/api/admin/support", requireAdmin, async (_req, res) => {
   res.json(conversations);
 });
 app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
-  const data = await read();
+  const data = req.adminState || await read();
   let changed = expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find(
     (entry) => entry.id === req.params.id,
@@ -1774,7 +1777,7 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
   });
 });
 app.delete("/api/admin/support/:id", requireAdmin, async (req, res) => {
-  const data = await read();
+  const data = req.adminState || await read();
   const conversations = data.supportConversations || [];
   const index = conversations.findIndex((entry) => entry.id === req.params.id);
   if (index === -1)
@@ -1787,7 +1790,7 @@ app.delete("/api/admin/support/:id", requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 app.post("/api/admin/support/:id/typing", requireAdmin, async (req, res) => {
-  const data = await read();
+  const data = req.adminState || await read();
   const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
   if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
   data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
@@ -1808,7 +1811,7 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
     return res
       .status(400)
       .json({ error: "Add a message or a supported image up to 1 MB." });
-  const data = await read();
+  const data = req.adminState || await read();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find(
     (entry) => entry.id === req.params.id,
@@ -1845,7 +1848,7 @@ app.patch("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   if (!text || text.length > 2000)
     return res.status(400).json({ error: "Messages must contain up to 2,000 characters." });
-  const data = await read();
+  const data = req.adminState || await read();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
   if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
@@ -1859,7 +1862,7 @@ app.patch("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req
   res.json({ conversation });
 });
 app.delete("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req, res) => {
-  const data = await read();
+  const data = req.adminState || await read();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
   if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
