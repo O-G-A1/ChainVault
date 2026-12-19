@@ -3998,8 +3998,8 @@ async function sendSupportMessage(event) {
       body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }),
     });
     supportChatRenderState.user.revision += 1;
-    activeSupportConversation = mergeSupportMessage(activeSupportConversation, response.message, response.updatedAt, response.conversationId);
-    const committed = String(response.message?.id) === String(clientMessageId);
+    activeSupportConversation = response.conversation;
+    const committed = (response.conversation?.messages || []).some((message) => String(message.id) === String(clientMessageId));
     if (committed) {
       supportChatRenderState.user.pending.delete(clientMessageId);
       delete supportMessageRetries.supportMessageInput;
@@ -6050,8 +6050,8 @@ async function sendAdminSupportReply(event) {
       { method: "POST", body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }) },
     );
     supportChatRenderState.admin.revision += 1;
-    activeAdminSupportConversation = mergeSupportMessage(activeAdminSupportConversation, response.message, response.updatedAt, response.conversationId);
-    const committed = String(response.message?.id) === String(clientMessageId);
+    activeAdminSupportConversation = response.conversation;
+    const committed = (response.conversation?.messages || []).some((message) => String(message.id) === String(clientMessageId));
     if (committed) {
       supportChatRenderState.admin.pending.delete(clientMessageId);
       delete supportMessageRetries.adminSupportReply;
