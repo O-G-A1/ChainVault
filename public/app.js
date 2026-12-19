@@ -3588,8 +3588,8 @@ function supportMessageRow(message, role) {
       return `<article class="support-message ${mine ? "mine" : "theirs"}${deleted ? " deleted" : ""}" data-message-id="${escapeHtml(message.id || "")}"><div class="support-message-meta"><b>${sender}</b><time>${timestamp}</time>${edited}${receipt}${actions}</div>${image}${body}</article>`;
 }
 const supportChatRenderState = {
-  user: { ids: new Set(), revision: 0, inFlight: false, snapshot: "", pending: new Map() },
-  admin: { ids: new Set(), revision: 0, inFlight: false, snapshot: "", pending: new Map() },
+  user: { ids: new Set(), revision: 0, inFlight: false, sending: false, pollController: null, snapshot: "", pending: new Map() },
+  admin: { ids: new Set(), revision: 0, inFlight: false, sending: false, pollController: null, snapshot: "", pending: new Map() },
 };
 const supportMessageRetries = {};
 function newSupportMessageId() {
@@ -3897,11 +3897,12 @@ async function support() {
 async function refreshSupportConversation() {
   if (document.visibilityState !== "visible" || !document.getElementById("supportMessages")) return;
   const state = supportChatRenderState.user;
-  if (state.inFlight) return;
+  if (state.inFlight || state.sending) return;
   state.inFlight = true;
+  state.pollController = new AbortController();
   const revision = state.revision;
   try {
-    const response = await api("/api/support/conversation");
+    const response = await api("/api/support/conversation", { signal: state.pollController.signal });
     if (revision !== state.revision || !document.getElementById("supportMessages")) return;
     activeSupportConversation = response.conversation;
     updateSupportTypingIndicator("user", response.typing);
@@ -3910,15 +3911,22 @@ async function refreshSupportConversation() {
       activeSupportConversation?.messages || [],
       "user",
     );
-  } catch {} finally { state.inFlight = false; }
+  } catch {} finally { state.inFlight = false; state.pollController = null; }
 }
 async function sendSupportMessage(event) {
   event.preventDefault();
+  // Chat has its own send state. Do not let the generic click spinner attach
+  // to the fire-and-forget typing-clear request that runs before the send.
+  pendingClickApiContext = null;
+  const chatState = supportChatRenderState.user;
+  if (chatState.sending) return;
   const input = document.getElementById("supportMessageInput");
   const button = document.getElementById("supportSendButton");
   const text = input.value.trim();
   const image = supportImageDrafts.supportMessageInput;
   if (!text && !image) return;
+  chatState.sending = true;
+  chatState.pollController?.abort();
   clearSupportTyping("user");
   const retryPayload = JSON.stringify({ text, image });
   if (supportMessageRetries.supportMessageInput && supportMessageRetries.supportMessageInput.payload !== retryPayload) {
@@ -3955,6 +3963,7 @@ async function sendSupportMessage(event) {
   } catch (error) {
     showNotice(error.message);
   } finally {
+    chatState.sending = false;
     button.disabled = !input.value.trim() && !supportImageDrafts.supportMessageInput;
     button.innerHTML = 'Send message <span aria-hidden="true">↗</span>';
     input.focus();
@@ -5859,12 +5868,14 @@ async function refreshAdminSupportChat() {
   )
     return;
   const state = supportChatRenderState.admin;
-  if (state.inFlight) return;
+  if (state.inFlight || state.sending) return;
   state.inFlight = true;
+  state.pollController = new AbortController();
   const revision = state.revision;
   try {
     const response = await api(
       `/api/admin/support/${encodeURIComponent(adminSupportConversationId)}`,
+      { signal: state.pollController.signal },
     );
     if (revision !== state.revision || !document.getElementById("adminSupportMessages")) return;
     updateSupportTypingIndicator("admin", response.typing);
@@ -5887,7 +5898,7 @@ async function refreshAdminSupportChat() {
       adminSupportChatTimer = null;
       refreshAdminSupportInbox();
     }
-  } finally { state.inFlight = false; }
+  } finally { state.inFlight = false; state.pollController = null; }
 }
 function closeAdminSupport() {
   document.getElementById("adminSupportModal")?.remove();
@@ -5899,12 +5910,18 @@ function closeAdminSupport() {
 }
 async function sendAdminSupportReply(event) {
   event.preventDefault();
+  // Keep this button tied to the send request, not the typing-clear request.
+  pendingClickApiContext = null;
   if (!adminSupportConversationId) return;
+  const chatState = supportChatRenderState.admin;
+  if (chatState.sending) return;
   const input = document.getElementById("adminSupportReply");
   const button = document.getElementById("adminSupportSend");
   const text = input.value.trim();
   const image = supportImageDrafts.adminSupportReply;
   if (!text && !image) return;
+  chatState.sending = true;
+  chatState.pollController?.abort();
   clearSupportTyping("admin");
   const retryPayload = JSON.stringify({ text, image });
   if (!supportMessageRetries.adminSupportReply || supportMessageRetries.adminSupportReply.payload !== retryPayload)
@@ -5929,13 +5946,14 @@ async function sendAdminSupportReply(event) {
       "admin",
       true,
     );
-    const conversations = await api("/api/admin/support");
-    const inbox = document.getElementById("adminSupportInbox");
-    if (inbox) inbox.outerHTML = adminSupportInbox(conversations);
+    // The reply is committed and rendered. Refresh the inbox separately so
+    // its full-state read does not keep the send button loading.
+    refreshAdminSupportInbox();
     refreshSupportBadges();
   } catch (error) {
     showNotice(error.message);
   } finally {
+    chatState.sending = false;
     button.disabled = !input.value.trim() && !supportImageDrafts.adminSupportReply;
     button.innerHTML = 'Send reply <span aria-hidden="true">↗</span>';
     input.focus();
