@@ -3884,7 +3884,7 @@ async function support() {
     configureSupportComposer("supportMessageInput", "supportSendButton");
     configureSupportSound();
     refreshSupportBadges();
-    supportChatTimer = setInterval(refreshSupportConversation, 12000);
+    supportChatTimer = setInterval(refreshSupportConversation, 3000);
   } catch (error) {
     if (routeVersion !== navigationVersion) return;
     shell(
@@ -5846,7 +5846,7 @@ async function openAdminSupport(id) {
     configureSupportSound();
     refreshSupportBadges();
     if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
-    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 12000);
+    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 3000);
   } catch (error) {
     showNotice(error.message);
   }
