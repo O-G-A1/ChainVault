@@ -4168,6 +4168,9 @@ async function refreshMemeMarket() {
   } catch (error) {
     memeMarketError = error.message;
     console.warn("Unable to refresh meme market and portfolio:", error.message);
+    const panel = document.getElementById("memeTradingPanel");
+    if (panel && activeRoute === "earn")
+      panel.innerHTML = memePaperTradingMarkup(memeMarketError);
   }
 }
 function startPriceRefresh() {
@@ -4882,26 +4885,16 @@ async function earn() {
   let referralRequests;
   let reliefRequest;
   try {
-    [referralRequests, reliefRequest] = await Promise.all([
-      api("/api/earn/referrals"),
-      api("/api/earn/crypto-relief"),
-    ]);
+    const overview = await api("/api/earn/overview");
+    referralRequests = overview.referralRequests;
+    reliefRequest = overview.reliefRequest;
+    me = overview.user;
   } catch (error) {
     if (routeVersion === navigationVersion) showRouteError("earn", error);
     await finishNavTransition("earn");
     return;
   }
   if (routeVersion !== navigationVersion) return;
-  try {
-    const market = await api("/api/earn/meme-market");
-    if (routeVersion !== navigationVersion) return;
-    memeMarketData = market;
-    memeMarketError = "";
-    me = market.user;
-  } catch (error) {
-    memeMarketData = null;
-    memeMarketError = error.message;
-  }
   clearInterval(puzzleTimer);
   const balance = portfolioValue(me.assets, livePrices, me.stakes);
   const eligible =
@@ -4991,6 +4984,7 @@ async function earn() {
   trackEarnSectionFocus();
   renderPuzzle();
   if (puzzleState.started) startPuzzleClock();
+  // Let the Earn page render before the external meme-price provider responds.
   startPriceRefresh();
   await finishNavTransition("earn");
 }
