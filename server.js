@@ -5,7 +5,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
   readData as read,
+  readSupportData as readSupport,
   writeData as write,
+  writeSupportData as writeSupport,
   ensureInitialData,
   reserveUsername,
   releaseUsername,
@@ -199,7 +201,8 @@ const requireAdmin = async (req, res, next) => {
   const userId = await sessionUser(req);
   if (!userId)
     return res.status(403).json({ error: "Admin access required." });
-  const data = await read();
+  const supportRequest = /^\/api\/admin\/support(?:\/|$)/.test(req.path);
+  const data = supportRequest ? await readSupport() : await read();
   const user = data.users.find((u) => u.id === userId);
   if (!user || user.role !== "admin")
     return res.status(403).json({ error: "Admin access required." });
@@ -1569,8 +1572,8 @@ app.post("/api/earn/crypto-relief", requireUser, async (req, res) => {
   res.status(201).json(request);
 });
 app.get("/api/support/unread", requireUser, async (req, res) => {
-  const data = await read();
-  if (expireSupportMessages(data)) await write(data);
+  const data = await readSupport();
+  if (expireSupportMessages(data)) await writeSupport(data);
   const user = data.users.find((entry) => entry.id === req.userId);
   const conversations = data.supportConversations || [];
   if (user?.role === "admin") {
@@ -1593,7 +1596,7 @@ app.get("/api/support/unread", requireUser, async (req, res) => {
   res.json({ userUnread, adminUnread: 0 });
 });
 app.get("/api/support/conversation", requireUser, async (req, res) => {
-  const data = await read();
+  const data = await readSupport();
   data.supportConversations ||= [];
   let changed = expireSupportMessages(data);
   const conversation =
@@ -1605,7 +1608,7 @@ app.get("/api/support/conversation", requireUser, async (req, res) => {
       changed = true;
     }
   });
-  if (changed) await write(data);
+  if (changed) await writeSupport(data);
   res.set("Cache-Control", "no-store");
   const typing = (data.supportTyping || []).some(
     (entry) => entry.userId === req.userId && entry.senderRole === "admin" && supportTypingIsActive(entry),
@@ -1613,7 +1616,7 @@ app.get("/api/support/conversation", requireUser, async (req, res) => {
   res.json({ conversation, typing });
 });
 app.post("/api/support/typing", requireUser, async (req, res) => {
-  const data = await read();
+  const data = await readSupport();
   data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
   data.supportConversations ||= [];
   let conversation = data.supportConversations.find((entry) => entry.userId === req.userId);
@@ -1631,7 +1634,7 @@ app.post("/api/support/typing", requireUser, async (req, res) => {
   } else if (conversation?.typingPlaceholder) {
     conversation.updatedAt = new Date().toISOString();
   }
-  await write(data);
+  await writeSupport(data);
   res.json({ ok: true });
 });
 app.post("/api/support/messages", requireUser, async (req, res) => {
@@ -1642,7 +1645,7 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
     return res
       .status(400)
       .json({ error: "Add a message or a supported image up to 1 MB." });
-  const data = await read();
+  const data = await readSupport();
   expireSupportMessages(data);
   const user = data.users.find((entry) => entry.id === req.userId);
   data.supportConversations ||= [];
@@ -1681,14 +1684,14 @@ app.post("/api/support/messages", requireUser, async (req, res) => {
   data.supportTyping = (data.supportTyping || []).filter(
     (entry) => !(entry.userId === req.userId && entry.senderRole === "user"),
   );
-  await write(data);
+  await writeSupport(data);
   res.json({ conversation });
 });
 app.patch("/api/support/messages/:messageId", requireUser, async (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   if (!text || text.length > 2000)
     return res.status(400).json({ error: "Messages must contain up to 2,000 characters." });
-  const data = await read();
+  const data = await readSupport();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find((entry) => entry.userId === req.userId);
   const message = conversation?.messages.find((entry) => entry.id === req.params.messageId && entry.senderId === req.userId && entry.senderRole === "user");
@@ -1697,11 +1700,11 @@ app.patch("/api/support/messages/:messageId", requireUser, async (req, res) => {
   message.editedAt = new Date().toISOString();
   message.readByAdmin = false;
   conversation.updatedAt = message.editedAt;
-  await write(data);
+  await writeSupport(data);
   res.json({ conversation });
 });
 app.delete("/api/support/messages/:messageId", requireUser, async (req, res) => {
-  const data = await read();
+  const data = await readSupport();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find((entry) => entry.userId === req.userId);
   const message = conversation?.messages.find((entry) => entry.id === req.params.messageId && entry.senderId === req.userId && entry.senderRole === "user");
@@ -1710,12 +1713,12 @@ app.delete("/api/support/messages/:messageId", requireUser, async (req, res) => 
   delete message.image;
   message.deletedAt = new Date().toISOString();
   conversation.updatedAt = message.deletedAt;
-  await write(data);
+  await writeSupport(data);
   res.json({ conversation });
 });
 app.get("/api/admin/support", requireAdmin, async (req, res) => {
-  const data = req.adminState || await read();
-  if (expireSupportMessages(data)) await write(data);
+  const data = req.adminState || await readSupport();
+  if (expireSupportMessages(data)) await writeSupport(data);
   const conversations = (data.supportConversations || [])
     .map((conversation) => {
       const user = data.users.find((entry) => entry.id === conversation.userId);
@@ -1750,13 +1753,13 @@ app.get("/api/admin/support", requireAdmin, async (req, res) => {
   res.json(conversations);
 });
 app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
-  const data = req.adminState || await read();
+  const data = req.adminState || await readSupport();
   let changed = expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find(
     (entry) => entry.id === req.params.id,
   );
   if (!conversation) {
-    if (changed) await write(data);
+    if (changed) await writeSupport(data);
     return res.status(404).json({ error: "Support conversation not found." });
   }
   conversation.messages.forEach((message) => {
@@ -1765,7 +1768,7 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
       changed = true;
     }
   });
-  if (changed) await write(data);
+  if (changed) await writeSupport(data);
   const user = data.users.find((entry) => entry.id === conversation.userId);
   res.set("Cache-Control", "no-store");
   res.json({
@@ -1779,7 +1782,7 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
   });
 });
 app.delete("/api/admin/support/:id", requireAdmin, async (req, res) => {
-  const data = req.adminState || await read();
+  const data = req.adminState || await readSupport();
   const conversations = data.supportConversations || [];
   const index = conversations.findIndex((entry) => entry.id === req.params.id);
   if (index === -1)
@@ -1788,11 +1791,11 @@ app.delete("/api/admin/support/:id", requireAdmin, async (req, res) => {
   data.supportTyping = (data.supportTyping || []).filter(
     (entry) => entry.conversationId !== conversation.id,
   );
-  await write(data);
+  await writeSupport(data);
   res.json({ ok: true });
 });
 app.post("/api/admin/support/:id/typing", requireAdmin, async (req, res) => {
-  const data = req.adminState || await read();
+  const data = req.adminState || await readSupport();
   const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
   if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
   data.supportTyping = (data.supportTyping || []).filter(supportTypingIsActive);
@@ -1802,7 +1805,7 @@ app.post("/api/admin/support/:id/typing", requireAdmin, async (req, res) => {
   if (req.body?.isTyping === true) {
     data.supportTyping.push({ conversationId: conversation.id, userId: conversation.userId, senderId: req.userId, senderRole: "admin", isTyping: true, updatedAt: new Date().toISOString() });
   }
-  await write(data);
+  await writeSupport(data);
   res.json({ ok: true });
 });
 app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
@@ -1813,7 +1816,7 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
     return res
       .status(400)
       .json({ error: "Add a message or a supported image up to 1 MB." });
-  const data = req.adminState || await read();
+  const data = req.adminState || await readSupport();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find(
     (entry) => entry.id === req.params.id,
@@ -1843,14 +1846,14 @@ app.post("/api/admin/support/:id/messages", requireAdmin, async (req, res) => {
   data.supportTyping = (data.supportTyping || []).filter(
     (entry) => !(entry.conversationId === conversation.id && entry.senderId === req.userId && entry.senderRole === "admin"),
   );
-  await write(data);
+  await writeSupport(data);
   res.json({ conversation });
 });
 app.patch("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   if (!text || text.length > 2000)
     return res.status(400).json({ error: "Messages must contain up to 2,000 characters." });
-  const data = req.adminState || await read();
+  const data = req.adminState || await readSupport();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
   if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
@@ -1860,11 +1863,11 @@ app.patch("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req
   message.editedAt = new Date().toISOString();
   message.readByUser = false;
   conversation.updatedAt = message.editedAt;
-  await write(data);
+  await writeSupport(data);
   res.json({ conversation });
 });
 app.delete("/api/admin/support/:id/messages/:messageId", requireAdmin, async (req, res) => {
-  const data = req.adminState || await read();
+  const data = req.adminState || await readSupport();
   expireSupportMessages(data);
   const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
   if (!conversation) return res.status(404).json({ error: "Support conversation not found." });
@@ -1874,7 +1877,7 @@ app.delete("/api/admin/support/:id/messages/:messageId", requireAdmin, async (re
   delete message.image;
   message.deletedAt = new Date().toISOString();
   conversation.updatedAt = message.deletedAt;
-  await write(data);
+  await writeSupport(data);
   res.json({ conversation });
 });
 app.get("/api/market/prices", async (_req, res) => {
@@ -2176,7 +2179,10 @@ app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
   data.supportConversations = (data.supportConversations || []).filter(
     (conversation) => conversation.userId !== req.params.id,
   );
-  await write(data);
+  data.supportTyping = (data.supportTyping || []).filter(
+    (entry) => entry.userId !== req.params.id,
+  );
+  await Promise.all([write(data), writeSupport(data)]);
   await releaseUsername(
     deletedUser.id,
     normalizeUsername(deletedUser.username),
