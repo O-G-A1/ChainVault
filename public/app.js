@@ -3882,7 +3882,7 @@ async function support() {
     configureSupportComposer("supportMessageInput", "supportSendButton");
     configureSupportSound();
     refreshSupportBadges();
-    supportChatTimer = setInterval(refreshSupportConversation, 1000);
+    supportChatTimer = setInterval(refreshSupportConversation, 5000);
   } catch (error) {
     if (routeVersion !== navigationVersion) return;
     shell(
@@ -3908,7 +3908,6 @@ async function refreshSupportConversation() {
       activeSupportConversation?.messages || [],
       "user",
     );
-    refreshSupportBadges();
   } catch {} finally { state.inFlight = false; }
 }
 async function sendSupportMessage(event) {
@@ -5845,7 +5844,7 @@ async function openAdminSupport(id) {
     configureSupportSound();
     refreshSupportBadges();
     if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
-    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 1000);
+    adminSupportChatTimer = setInterval(refreshAdminSupportChat, 5000);
     refreshAdminSupportInbox();
   } catch (error) {
     showNotice(error.message);
@@ -5873,7 +5872,6 @@ async function refreshAdminSupportChat() {
       response.conversation.messages,
       "admin",
     );
-    refreshSupportBadges();
   } catch {} finally { state.inFlight = false; }
 }
 function closeAdminSupport() {

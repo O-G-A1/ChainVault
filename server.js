@@ -60,6 +60,21 @@ app.use("/api", asyncRoute(async (_req, _res, next) => {
   await apiInitialization;
   next();
 }));
+app.use("/api", (req, res, next) => {
+  const startedAt = Date.now();
+  res.once("finish", () => {
+    const durationMs = Date.now() - startedAt;
+    if (durationMs < 750) return;
+    const endpoint = req.route?.path || req.path.replace(/\/[a-f0-9]{20,}/gi, "/:id");
+    console.warn("[api-slow]", JSON.stringify({
+      method: req.method,
+      endpoint,
+      status: res.statusCode,
+      durationMs,
+    }));
+  });
+  next();
+});
 
 // Support requests all update the shared application document. Keep concurrent
 // polls and sends in order within this process so an older snapshot cannot
