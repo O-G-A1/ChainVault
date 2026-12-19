@@ -6,10 +6,8 @@ import { fileURLToPath } from "url";
 import {
   readData as read,
   readSupportData as readSupport,
-  readEarnOverviewData as readEarnOverview,
   writeData as write,
   writeSupportData as writeSupport,
-  writeEarnOverviewUser,
   ensureInitialData,
   reserveUsername,
   releaseUsername,
@@ -1515,7 +1513,7 @@ app.get("/api/earn/crypto-relief", requireUser, async (req, res) => {
   res.json(request);
 });
 app.get("/api/earn/overview", requireUser, async (req, res) => {
-  const data = await readEarnOverview(req.userId);
+  const data = await read();
   const user = data.users.find((entry) => entry.id === req.userId);
   if (!user) return res.status(404).json({ error: "User not found." });
 
@@ -1526,7 +1524,7 @@ app.get("/api/earn/overview", requireUser, async (req, res) => {
   normalizeBalance(user);
   if (Math.abs(previousBalance - Number(user.balance || 0)) >= 0.01)
     changed = true;
-  if (changed) await writeEarnOverviewUser(user);
+  if (changed) await write(data);
 
   res.set("Cache-Control", "no-store");
   res.json({
