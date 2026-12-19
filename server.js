@@ -2519,7 +2519,7 @@ app.post("/api/admin/users/:id/bonus", requireAdmin, async (req, res) => {
   res.json(publicUser(user));
 });
 app.get("/api/admin/deposits", requireAdmin, async (req, res) => {
-  const data = await read();
+  const data = req.adminState || await read();
   res.json(
     data.depositRequests.map((request) => ({
       ...request,
@@ -2527,8 +2527,8 @@ app.get("/api/admin/deposits", requireAdmin, async (req, res) => {
     })),
   );
 });
-app.get("/api/admin/referrals", requireAdmin, async (_req, res) => {
-  const data = await read();
+app.get("/api/admin/referrals", requireAdmin, async (req, res) => {
+  const data = req.adminState || await read();
   res.json(
     (data.referralRequests || []).map((request) => ({
       ...request,
@@ -2597,8 +2597,8 @@ app.patch("/api/admin/referrals/:id", requireAdmin, async (req, res) => {
   await write(data);
   res.json(request);
 });
-app.get("/api/admin/crypto-relief", requireAdmin, async (_req, res) => {
-  const data = await read();
+app.get("/api/admin/crypto-relief", requireAdmin, async (req, res) => {
+  const data = req.adminState || await read();
   res.json(
     (data.cryptoReliefRequests || []).map((request) => {
       const user = data.users.find((entry) => entry.id === request.userId);
@@ -2661,7 +2661,7 @@ app.patch("/api/admin/crypto-relief/:id", requireAdmin, async (req, res) => {
   res.json(request);
 });
 app.get("/api/admin/withdrawals", requireAdmin, async (req, res) => {
-  const data = await read();
+  const data = req.adminState || await read();
   res.json(
     data.withdrawalRequests.map((request) => ({
       ...request,

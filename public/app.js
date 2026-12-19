@@ -3863,6 +3863,7 @@ function configureSupportComposer(inputId, buttonId) {
   update();
 }
 let activeSupportConversation = null;
+let activeAdminSupportConversation = null;
 async function support() {
   const routeVersion = navigationVersion;
   if (supportChatTimer) clearInterval(supportChatTimer);
@@ -3995,7 +3996,7 @@ function retrySupportMessage(role, messageId) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
   if (pending.image) supportImageDrafts[key] = pending.image;
-  renderSupportMessages(role === "admin" ? "adminSupportMessages" : "supportMessages", role === "admin" ? [] : activeSupportConversation?.messages || [], role, true);
+  renderSupportMessages(role === "admin" ? "adminSupportMessages" : "supportMessages", role === "admin" ? activeAdminSupportConversation?.messages || [] : activeSupportConversation?.messages || [], role, true);
   if (role === "admin") document.getElementById("adminSupportSend")?.click();
   else document.getElementById("supportSendButton")?.click();
 }
@@ -5737,22 +5738,36 @@ async function submitWallet(type) {
 }
 async function admin() {
   const routeVersion = navigationVersion;
+  shell(
+    `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header><div id="adminSupportSlot"><section class="card"><h3>Loading customer care…</h3></section></div><div id="adminDeferred"><section class="card"><h3>Loading account activity…</h3></section></div>`,
+    "admin",
+  );
+  await finishNavTransition("admin");
   try {
-    const [
-      allUsers,
-      deposits,
-      withdrawals,
-      supportConversations,
-      referrals,
-      reliefRequests,
-    ] = await Promise.all([
+    const supportPromise = api("/api/admin/support");
+    const otherDataPromise = Promise.all([
       api("/api/admin/users"),
       api("/api/admin/deposits"),
       api("/api/admin/withdrawals"),
-      api("/api/admin/support"),
       api("/api/admin/referrals"),
       api("/api/admin/crypto-relief"),
     ]);
+    otherDataPromise.catch(() => {});
+    const supportConversations = await supportPromise;
+    if (routeVersion !== navigationVersion) return;
+    const supportSlot = document.getElementById("adminSupportSlot");
+    if (supportSlot) supportSlot.innerHTML = adminSupportInbox(supportConversations);
+    let otherData;
+    try {
+      otherData = await otherDataPromise;
+    } catch (error) {
+      if (routeVersion === navigationVersion) {
+        const deferred = document.getElementById("adminDeferred");
+        if (deferred) deferred.innerHTML = `<section class="card"><p class="error">${escapeHtml(error.message)}</p><button class="primary" onclick="admin()">Retry account activity</button></section>`;
+      }
+      return;
+    }
+    const [allUsers, deposits, withdrawals, referrals, reliefRequests] = otherData;
     if (routeVersion !== navigationVersion) return;
     users = allUsers;
     const customers = users.filter((user) => user.role !== "admin");
@@ -5762,10 +5777,8 @@ async function admin() {
           `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span></td><td>${escapeHtml(user.createdAt)}</td><td>${user.lastLoginAt ? `<time class="admin-last-login" data-timeago="${escapeHtml(user.lastLoginAt)}" datetime="${escapeHtml(user.lastLoginAt)}" title="${escapeHtml(new Date(user.lastLoginAt).toLocaleString())}">${timeAgo(user.lastLoginAt)}</time>` : '<span class="small">Never</span>'}</td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`,
       )
       .join("");
-    shell(
-      `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header>${adminSupportInbox(supportConversations)}${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Last sign-in</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`,
-      "admin",
-    );
+    const deferred = document.getElementById("adminDeferred");
+    if (deferred) deferred.innerHTML = `${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Last sign-in</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`;
     startTimeRefresh();
     await finishNavTransition("admin");
   } catch (error) {
@@ -5861,13 +5874,22 @@ async function deleteAdminSupportConversation(id) {
 async function openAdminSupport(id) {
   if (adminSupportConversationId && adminSupportConversationId !== id) clearSupportTyping("admin");
   adminSupportConversationId = id;
+  activeAdminSupportConversation = null;
+  const inboxRow = [...document.querySelectorAll(".support-inbox-row")].find((item) => item.querySelector(`button[onclick*="${id}"]`));
+  const inboxName = inboxRow?.querySelector(".support-inbox-person b")?.textContent || "Customer";
+  const inboxDetail = inboxRow?.querySelector(".support-inbox-person span")?.textContent || "Customer conversation";
+  document.getElementById("adminSupportModal")?.remove();
+  document.body.insertAdjacentHTML("beforeend", `<div class="modal-bg support-admin-fullscreen-bg" id="adminSupportModal"><section class="modal support-admin-modal support-admin-fullscreen" role="dialog" aria-modal="true" aria-labelledby="adminSupportTitle"><header class="support-screen-header"><button class="support-back" type="button" onclick="closeAdminSupport()" aria-label="Back to support inbox"><span aria-hidden="true">←</span><span>Inbox</span></button><span class="support-agent-avatar" aria-hidden="true">${escapeHtml(initials(inboxName))}</span><div class="support-agent-copy"><b id="adminSupportTitle">${escapeHtml(inboxName)}</b><span>${escapeHtml(inboxDetail)}</span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Private chat</span></header><div class="support-messages admin-support-messages" id="adminSupportMessages" aria-live="polite"><div class="support-typing-indicator" id="supportTypingIndicator" hidden></div><p class="support-empty">Loading conversation…</p></div><form class="support-composer support-screen-composer" onsubmit="sendAdminSupportReply(event)"><div class="support-image-preview" id="adminSupportReplyImagePreview" hidden></div><label class="sr-only" for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="2000" rows="1" placeholder="Write a reply…"></textarea><input class="sr-only" id="adminSupportReplyImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never request passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="adminSupportReplyAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="adminSupportSend" type="submit" disabled>Send reply <span aria-hidden="true">↗</span></button></div></div></form></section></div>`);
+  configureSupportComposer("adminSupportReply", "adminSupportSend");
+  configureSupportSound();
   try {
     const response = await api(`/api/admin/support/${encodeURIComponent(id)}`);
-    document.getElementById("adminSupportModal")?.remove();
-    document.body.insertAdjacentHTML(
-      "beforeend",
-      `<div class="modal-bg support-admin-fullscreen-bg" id="adminSupportModal"><section class="modal support-admin-modal support-admin-fullscreen" role="dialog" aria-modal="true" aria-labelledby="adminSupportTitle"><header class="support-screen-header"><button class="support-back" type="button" onclick="closeAdminSupport()" aria-label="Back to support inbox"><span aria-hidden="true">←</span><span>Inbox</span></button><span class="support-agent-avatar" aria-hidden="true">${escapeHtml(initials(response.user.name))}</span><div class="support-agent-copy"><b id="adminSupportTitle">${escapeHtml(response.user.name)}</b><span>${escapeHtml(response.user.email)} · Customer conversation</span></div><button class="support-sound-toggle" type="button" aria-pressed="false" aria-label="Toggle chat sound"></button><span class="support-status"><span></span>Private chat</span></header><div class="support-messages admin-support-messages" id="adminSupportMessages" aria-live="polite"><div class="support-typing-indicator" id="supportTypingIndicator" hidden></div></div><form class="support-composer support-screen-composer" onsubmit="sendAdminSupportReply(event)"><div class="support-image-preview" id="adminSupportReplyImagePreview" hidden></div><label class="sr-only" for="adminSupportReply">Reply to customer</label><textarea id="adminSupportReply" maxlength="2000" rows="1" placeholder="Write a reply…"></textarea><input class="sr-only" id="adminSupportReplyImage" type="file" accept="image/jpeg,image/png,image/webp"><div class="support-composer-footer"><span>Cleared after 24 hours · Never request passwords or recovery phrases.</span><div class="support-composer-actions"><button class="support-attach" id="adminSupportReplyAddImage" type="button"><span aria-hidden="true">＋</span> Image</button><button class="primary" id="adminSupportSend" type="submit" disabled>Send reply <span aria-hidden="true">↗</span></button></div></div></form></section></div>`,
-    );
+    if (adminSupportConversationId !== id || !document.getElementById("adminSupportModal")) return;
+    activeAdminSupportConversation = response.conversation;
+    const title = document.getElementById("adminSupportTitle");
+    const detail = document.querySelector("#adminSupportModal .support-agent-copy span");
+    if (title) title.textContent = response.user.name;
+    if (detail) detail.textContent = `${response.user.email} · Customer conversation`;
     updateSupportTypingIndicator("admin", response.typing);
     renderSupportMessages(
       "adminSupportMessages",
@@ -5875,13 +5897,12 @@ async function openAdminSupport(id) {
       "admin",
       true,
     );
-    configureSupportComposer("adminSupportReply", "adminSupportSend");
-    configureSupportSound();
     refreshSupportBadges();
     if (adminSupportChatTimer) clearInterval(adminSupportChatTimer);
     adminSupportChatTimer = setInterval(refreshAdminSupportChat, 1500);
   } catch (error) {
-    showNotice(error.message);
+    const messages = document.getElementById("adminSupportMessages");
+    if (messages) messages.innerHTML = `<p class="support-empty">${escapeHtml(error.message)} <button type="button" onclick="openAdminSupport('${escapeHtml(id)}')">Retry</button></p><div class="support-typing-indicator" id="supportTypingIndicator" hidden></div>`;
   }
 }
 async function refreshAdminSupportChat() {
@@ -5902,6 +5923,14 @@ async function refreshAdminSupportChat() {
       { signal: state.pollController.signal },
     );
     if (revision !== state.revision || !document.getElementById("adminSupportMessages")) return;
+    activeAdminSupportConversation = response.conversation;
+    const confirmedIds = new Set((response.conversation?.messages || []).map((message) => String(message.id)));
+    for (const [id] of state.pending) {
+      if (confirmedIds.has(String(id))) {
+        state.pending.delete(id);
+        if (supportMessageRetries.adminSupportReply?.id === id) delete supportMessageRetries.adminSupportReply;
+      }
+    }
     updateSupportTypingIndicator("admin", response.typing);
     renderSupportMessages(
       "adminSupportMessages",
@@ -5956,19 +5985,31 @@ async function sendAdminSupportReply(event) {
   if (!supportMessageRetries.adminSupportReply || supportMessageRetries.adminSupportReply.payload !== retryPayload)
     supportMessageRetries.adminSupportReply = { id: newSupportMessageId(), payload: retryPayload };
   const clientMessageId = supportMessageRetries.adminSupportReply.id;
+  const optimisticMessage = { id: clientMessageId, senderId: me.id, senderRole: "admin", senderName: me.name, text, ...(image ? { image } : {}), createdAt: new Date().toISOString(), readByUser: false, readByAdmin: true };
+  supportChatRenderState.admin.pending.set(clientMessageId, optimisticMessage);
+  renderSupportMessages("adminSupportMessages", activeAdminSupportConversation?.messages || [], "admin", true);
+  input.value = "";
+  delete supportImageDrafts.adminSupportReply;
+  const draftPreview = document.getElementById("adminSupportReplyImagePreview");
+  if (draftPreview) { draftPreview.hidden = true; draftPreview.innerHTML = ""; }
   button.disabled = true;
-  button.textContent = "Sending…";
+  button.innerHTML = 'Send reply <span aria-hidden="true">↗</span>';
+  input.focus();
   try {
     const response = await api(
       `/api/admin/support/${encodeURIComponent(adminSupportConversationId)}/messages`,
       { method: "POST", body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }) },
     );
     supportChatRenderState.admin.revision += 1;
-    delete supportMessageRetries.adminSupportReply;
-    input.value = "";
-    delete supportImageDrafts.adminSupportReply;
-    const preview = document.getElementById("adminSupportReplyImagePreview");
-    if (preview) { preview.hidden = true; preview.innerHTML = ""; }
+    activeAdminSupportConversation = response.conversation;
+    const committed = (response.conversation?.messages || []).some((message) => String(message.id) === String(clientMessageId));
+    if (committed) {
+      supportChatRenderState.admin.pending.delete(clientMessageId);
+      delete supportMessageRetries.adminSupportReply;
+    } else {
+      const pending = supportChatRenderState.admin.pending.get(clientMessageId);
+      if (pending) pending.sendFailed = true;
+    }
     renderSupportMessages(
       "adminSupportMessages",
       response.conversation.messages,
@@ -5980,12 +6021,14 @@ async function sendAdminSupportReply(event) {
     refreshAdminSupportInbox();
     refreshSupportBadges();
   } catch (error) {
+    const pending = supportChatRenderState.admin.pending.get(clientMessageId);
+    if (pending) pending.sendFailed = true;
+    renderSupportMessages("adminSupportMessages", activeAdminSupportConversation?.messages || [], "admin", true);
     showNotice(error.message);
   } finally {
     chatState.sending = false;
     button.disabled = !input.value.trim() && !supportImageDrafts.adminSupportReply;
     button.innerHTML = 'Send reply <span aria-hidden="true">↗</span>';
-    input.focus();
   }
 }
 function pendingDeposits(deposits) {
