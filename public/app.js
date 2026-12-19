@@ -3862,6 +3862,7 @@ function configureSupportComposer(inputId, buttonId) {
   update();
 }
 let activeSupportConversation = null;
+let activeAdminSupportConversation = null;
 async function support() {
   const routeVersion = navigationVersion;
   if (supportChatTimer) clearInterval(supportChatTimer);
@@ -5833,6 +5834,7 @@ async function openAdminSupport(id) {
   adminSupportConversationId = id;
   try {
     const response = await api(`/api/admin/support/${encodeURIComponent(id)}`);
+    activeAdminSupportConversation = response.conversation;
     document.getElementById("adminSupportModal")?.remove();
     document.body.insertAdjacentHTML(
       "beforeend",
@@ -5872,6 +5874,7 @@ async function refreshAdminSupportChat() {
       { signal: state.pollController.signal },
     );
     if (revision !== state.revision || !document.getElementById("adminSupportMessages")) return;
+    activeAdminSupportConversation = response.conversation;
     updateSupportTypingIndicator("admin", response.typing);
     renderSupportMessages(
       "adminSupportMessages",
@@ -5921,6 +5924,9 @@ async function sendAdminSupportReply(event) {
   if (!supportMessageRetries.adminSupportReply || supportMessageRetries.adminSupportReply.payload !== retryPayload)
     supportMessageRetries.adminSupportReply = { id: newSupportMessageId(), payload: retryPayload };
   const clientMessageId = supportMessageRetries.adminSupportReply.id;
+  const optimisticMessage = { id: clientMessageId, senderId: me.id, senderRole: "admin", senderName: me.name, text, ...(image ? { image } : {}), createdAt: new Date().toISOString(), readByUser: false, readByAdmin: true };
+  supportChatRenderState.admin.pending.set(clientMessageId, optimisticMessage);
+  renderSupportMessages("adminSupportMessages", activeAdminSupportConversation?.messages || [], "admin", true);
   button.disabled = true;
   button.textContent = "Sending…";
   try {
@@ -5929,6 +5935,8 @@ async function sendAdminSupportReply(event) {
       { method: "POST", body: JSON.stringify({ text, clientMessageId, ...(image ? { image } : {}) }) },
     );
     supportChatRenderState.admin.revision += 1;
+    activeAdminSupportConversation = response.conversation;
+    supportChatRenderState.admin.pending.delete(clientMessageId);
     delete supportMessageRetries.adminSupportReply;
     input.value = "";
     delete supportImageDrafts.adminSupportReply;
