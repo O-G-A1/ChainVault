@@ -5960,6 +5960,15 @@ function pendingDeposits(deposits) {
   return `<div class="card" style="margin-bottom:18px"><h3>Pending deposit requests <span class="small">(${pending.length})</span></h3>${pending.map((item) => `<div class="tx"><div class="tx-left"><span class="token ${meta[item.symbol][2]}">${meta[item.symbol][0]}</span><div><b>${item.user.name}</b><div class="small">${item.user.email} · ${item.symbol} ${item.amount}</div></div></div><div class="actions" style="margin:0"><button class="action" onclick="processDeposit('${item.id}','approve')">Approve</button><button class="action secondary" onclick="processDeposit('${item.id}','cancel')">Cancel</button></div></div>`).join("")}</div>`;
 }
 async function processDeposit(id, action) {
+  const buttons = [...document.querySelectorAll(`button[onclick*="processDeposit('${id}'"]`)];
+  if (buttons.some((button) => button.disabled)) return;
+  buttons.forEach((button) => {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+  });
+  const clickedButton = buttons.find((button) => button.getAttribute("onclick")?.includes(`'${action}'`));
+  const originalLabel = clickedButton?.textContent;
+  if (clickedButton) clickedButton.textContent = action === "approve" ? "Approving…" : "Cancelling…";
   try {
     await api(`/api/admin/deposits/${id}`, {
       method: "PATCH",
@@ -5968,6 +5977,11 @@ async function processDeposit(id, action) {
     admin();
   } catch (error) {
     showNotice(error.message);
+    buttons.forEach((button) => {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    });
+    if (clickedButton && originalLabel) clickedButton.textContent = originalLabel;
   }
 }
 function pendingWithdrawals(withdrawals) {

@@ -2675,6 +2675,14 @@ app.patch("/api/admin/deposits/:id", requireAdmin, async (req, res) => {
     request = data.depositRequests.find((item) => item.id === req.params.id);
   if (!request)
     return res.status(404).json({ error: "Deposit request not found." });
+  if (request.status === "approved" && action === "approve") {
+    const user = data.users.find((item) => item.id === request.userId);
+    if (!user)
+      return res
+        .status(404)
+        .json({ error: "The deposit user's account was not found." });
+    return res.json({ request, user: publicUser(user) });
+  }
   if (request.status !== "pending")
     return res
       .status(400)
