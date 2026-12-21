@@ -2081,6 +2081,9 @@ nav {
 .earn-empty-state { margin: 0; padding: 18px; border: 1px dashed #343b4d; border-radius: 12px; color: var(--muted); font-size: 13px; }
 .staking-section .active-stakes { margin-top: 8px; }
 .staking-section .position-card { background: linear-gradient(145deg, #141b28, #101520); }
+.staking-withdraw-connect { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px; }
+.staking-withdraw-connect h3 { margin: 6px 0 0; font: 600 17px "Space Grotesk"; }
+.staking-withdraw-connect p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 .game-section .game-profit-card { margin: 0; }
 .game-section .game-profit-head h3 { margin-top: 6px; font-size: 24px; }
 .game-section .game-profit-head > .small { text-align: right; }
@@ -2093,6 +2096,8 @@ nav {
   .earn-section-value strong { font-size: 17px; }
   .earn-section-value span { max-width: 110px; line-height: 1.4; }
   .game-section .game-profit-head { align-items: flex-start; }
+  .staking-withdraw-connect { align-items: stretch; flex-direction: column; }
+  .staking-withdraw-connect > .primary { width: 100%; }
   .puzzle-launcher { align-items: stretch; flex-direction: column; gap: 14px; }
   .puzzle-launcher > .primary { width: 100%; }
 }

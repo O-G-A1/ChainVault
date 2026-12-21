@@ -5033,7 +5033,7 @@ async function earn() {
       sum + Number(stake.amount || 0) * (livePrices[stake.symbol]?.usd || 0),
     0,
   );
-  const stakingSection = `<section class="earn-section staking-section"><div class="earn-section-heading"><div><div class="eyebrow">Flexible staking</div><h2>Stake crypto</h2><p>Earn 10% monthly on supported assets. Rewards are paid in the same crypto.</p></div><div class="earn-section-value"><span>Current staked value</span><strong>${money(totalStakedValue)}</strong></div></div><div class="earn-grid"><article class="card earn-task stake-offer"><div class="offer-heading"><div class="task-icon">◈</div><span class="rate-badge">10% monthly</span></div><div class="task-tag">FLEXIBLE STAKING</div><h3>Choose an asset to stake</h3><p>Stake available crypto from your balance and track each position’s next monthly reward.</p><div class="task-footer"><span class="small">Unstake any time</span><button class="primary" onclick="startStaking(this)" ${eligible ? "" : "disabled"}>${eligible ? "Start staking" : "Unlock at $2,000"}</button></div></article></div>${positions ? `<div class="active-stakes"><div class="section-heading"><div><div class="eyebrow">Your positions</div><h2>Active staking</h2></div><span class="small">${(me.stakes || []).length} position${(me.stakes || []).length === 1 ? "" : "s"}</span></div><div class="position-list">${positions}</div></div>` : `<p class="earn-empty-state">Your active staking positions will appear here.</p>`}</section>`;
+  const stakingSection = `<section class="earn-section staking-section"><div class="earn-section-heading"><div><div class="eyebrow">Flexible staking</div><h2>Stake crypto</h2><p>Earn 10% monthly on supported assets. Rewards are paid in the same crypto.</p></div><div class="earn-section-value"><span>Current staked value</span><strong>${money(totalStakedValue)}</strong></div></div><div class="earn-grid"><article class="card earn-task stake-offer"><div class="offer-heading"><div class="task-icon">◈</div><span class="rate-badge">10% monthly</span></div><div class="task-tag">FLEXIBLE STAKING</div><h3>Choose an asset to stake</h3><p>Stake available crypto from your balance and track each position’s next monthly reward.</p><div class="task-footer"><span class="small">Unstake any time</span><button class="primary" onclick="startStaking(this)" ${eligible ? "" : "disabled"}>${eligible ? "Start staking" : "Unlock at $2,000"}</button></div></article></div>${positions ? `<div class="active-stakes"><div class="section-heading"><div><div class="eyebrow">Your positions</div><h2>Active staking</h2></div><span class="small">${(me.stakes || []).length} position${(me.stakes || []).length === 1 ? "" : "s"}</span></div><div class="position-list">${positions}</div></div>` : `<p class="earn-empty-state">Your active staking positions will appear here.</p>`}<article class="card staking-withdraw-connect"><div><div class="eyebrow">Withdrawals</div><h3>Connect your account for withdrawal</h3><p>Connect your account to continue to the Add Funds section.</p></div><button class="primary" type="button" onclick="connectWithdrawalAccount(this)">Connect</button></article></section>`;
   const puzzleAction =
     activeRound && puzzleState.started
       ? `<button class="outline quit-puzzle-button" id="puzzleQuitButton" onclick="quitPuzzleRound()">Quit round</button>`
@@ -5438,6 +5438,13 @@ function activity() {
 }
 let lastClickedButton = null;
 const modalTriggers = new WeakMap();
+function connectWithdrawalAccount(button) {
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Connecting…";
+  window.setTimeout(() => walletModal("receive"), 800);
+}
+
 function walletModal(type) {
   const titles = {
     receive: "Receive assets",
