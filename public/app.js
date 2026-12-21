@@ -3791,13 +3791,16 @@ async function prepareSupportImage(file) {
     throw new Error("Choose a JPEG, PNG, or WebP image.");
   if (file.size > 12 * 1024 * 1024) throw new Error("Choose an image smaller than 12 MB.");
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+  // Support history is sent as JSON, so keep attachments lightweight before
+  // they are stored. This preserves the existing 1 MB upload limit while
+  // reducing image dimensions and JPEG quality for faster chat loads.
+  const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close?.();
-  let quality = 0.82;
+  let quality = 0.72;
   let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
   while (blob && blob.size > 1024 * 1024 && quality > 0.42) {
     quality -= 0.1;
