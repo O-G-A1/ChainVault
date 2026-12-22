@@ -8,6 +8,7 @@ let adminSupportInboxTimer = null;
 let adminSupportChatTimer = null;
 let accountRefreshTimer = null;
 let adminSupportConversationId = null;
+let earnOverviewCache = null;
 const SESSION_IDLE_MS = 60 * 60 * 1000;
 const LAST_ACTIVITY_KEY = "vf_last_activity";
 let lastHeartbeatAt = 0;
@@ -74,6 +75,7 @@ function clearLocalSession() {
   localStorage.removeItem(LAST_ACTIVITY_KEY);
   token = null;
   me = null;
+  earnOverviewCache = null;
 }
 function checkIdleSession() {
   if (!token) return false;
@@ -4956,19 +4958,28 @@ async function withdrawMemeCredits(button) {
 async function earn() {
   if (activeRoute !== "earn") puzzlePanelOpen = false;
   const routeVersion = navigationVersion;
-  let referralRequests;
-  let reliefRequest;
+  if (me) {
+    renderEarnPage(
+      routeVersion,
+      earnOverviewCache?.referralRequests || [],
+      earnOverviewCache?.reliefRequest || null,
+    );
+  }
   try {
     const overview = await api("/api/earn/overview");
-    referralRequests = overview.referralRequests;
-    reliefRequest = overview.reliefRequest;
+    if (routeVersion !== navigationVersion) return;
     me = overview.user;
+    earnOverviewCache = overview;
+    renderEarnPage(routeVersion, overview.referralRequests, overview.reliefRequest);
   } catch (error) {
-    if (routeVersion === navigationVersion) showRouteError("earn", error);
-    await finishNavTransition("earn");
-    return;
+    if (routeVersion === navigationVersion && !me) showRouteError("earn", error);
+    else if (routeVersion === navigationVersion) showNotice(error.message, "Earn data refresh failed");
   }
   if (routeVersion !== navigationVersion) return;
+  await finishNavTransition("earn");
+}
+function renderEarnPage(routeVersion, referralRequests, reliefRequest) {
+  if (routeVersion !== navigationVersion || !me) return;
   clearInterval(puzzleTimer);
   const balance = portfolioValue(me.assets, livePrices, me.stakes);
   const eligible =
@@ -5061,7 +5072,6 @@ async function earn() {
   if (puzzleState.started) startPuzzleClock();
   // Let the Earn page render before the external meme-price provider responds.
   startPriceRefresh();
-  await finishNavTransition("earn");
 }
 async function openCryptoReliefForm(retry = false, button) {
   if (!(await waitForEarnModalOpen(button))) return;

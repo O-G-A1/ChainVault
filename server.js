@@ -1452,9 +1452,8 @@ const publicUser = (
   return safeUser;
 };
 app.get("/api/me", requireUser, async (req, res) => {
-  const data = await read();
+  const [data, market] = await Promise.all([read(), currentMarketPrices()]);
   const user = data.users.find((u) => u.id === req.userId);
-  const market = await currentMarketPrices();
   const stakeRewardsChanged = user ? processMaturedStakes(user, market) : false;
   const tradeRewardsChanged = user
     ? processMaturedAiTradeRewards(user, market)
