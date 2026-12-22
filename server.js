@@ -180,6 +180,18 @@ function supportConversationUpdate(conversation, afterId) {
   // history, replacing the messages already on screen.
   return { conversation: { ...conversation, partial: true, messages: updates } };
 }
+function purgeViewedSupportImages(conversation) {
+  let purged = false;
+  const deletedAt = new Date().toISOString();
+  for (const message of conversation?.messages || []) {
+    if (message.imageViewedAt && typeof message.image === "string") {
+      delete message.image;
+      message.imageDeletedAt = deletedAt;
+      purged = true;
+    }
+  }
+  return purged;
+}
 
 const sessionUser = async (req) => {
   const token = (req.headers.authorization || "").replace("Bearer ", "");
@@ -1647,6 +1659,9 @@ app.get("/api/support/conversation", requireUser, async (req, res) => {
     conversation.updatedAt = new Date().toISOString();
     await markSupportMessagesReadData({ userId: req.userId, readerRole: "user", updatedAt: conversation.updatedAt });
   }
+  const isFullLoad = !Object.hasOwn(req.query, "since") && !Object.hasOwn(req.query, "after");
+  const viewedImagesPurged = isFullLoad && purgeViewedSupportImages(conversation);
+  if (viewedImagesPurged || (changed && !readChanged)) await writeSupport(data);
   res.set("Cache-Control", "no-store");
   const typing = (data.supportTyping || []).some(
     (entry) => entry.userId === req.userId && entry.senderRole === "admin" && supportTypingIsActive(entry),
@@ -1654,6 +1669,18 @@ app.get("/api/support/conversation", requireUser, async (req, res) => {
   if (!changed && conversation && req.query.since === conversation.updatedAt && req.query.after === String(conversation.messages.at(-1)?.id || ""))
     return res.json({ unchanged: true, typing });
   res.json({ ...supportConversationUpdate(conversation, req.query.after), typing });
+});
+app.post("/api/support/messages/:messageId/image-viewed", requireUser, async (req, res) => {
+  const data = await readSupport();
+  const conversation = (data.supportConversations || []).find((entry) => entry.userId === req.userId);
+  const message = conversation?.messages.find((entry) => entry.id === req.params.messageId);
+  if (!message || message.senderRole !== "admin" || !message.image)
+    return res.status(404).json({ error: "Image message not found." });
+  if (!message.imageViewedAt) {
+    message.imageViewedAt = new Date().toISOString();
+    await writeSupport(data);
+  }
+  res.json({ ok: true });
 });
 app.post("/api/support/typing", requireUser, async (req, res) => {
   await updateSupportTypingData({
@@ -1816,6 +1843,9 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
     conversation.updatedAt = new Date().toISOString();
     await markSupportMessagesReadData({ conversationId: conversation.id, readerRole: "admin", updatedAt: conversation.updatedAt });
   }
+  const isFullLoad = !Object.hasOwn(req.query, "since") && !Object.hasOwn(req.query, "after");
+  const viewedImagesPurged = isFullLoad && purgeViewedSupportImages(conversation);
+  if (viewedImagesPurged || (changed && !readChanged)) await writeSupport(data);
   const user = data.users.find((entry) => entry.id === conversation.userId);
   res.set("Cache-Control", "no-store");
   const typing = (data.supportTyping || []).some(
@@ -1830,6 +1860,18 @@ app.get("/api/admin/support/:id", requireAdmin, async (req, res) => {
       ? { name: user.name, email: user.email }
       : { name: "Deleted account", email: "" },
   });
+});
+app.post("/api/admin/support/:id/messages/:messageId/image-viewed", requireAdmin, async (req, res) => {
+  const data = req.adminState || await readSupport();
+  const conversation = (data.supportConversations || []).find((entry) => entry.id === req.params.id);
+  const message = conversation?.messages.find((entry) => entry.id === req.params.messageId);
+  if (!message || message.senderRole !== "user" || !message.image)
+    return res.status(404).json({ error: "Image message not found." });
+  if (!message.imageViewedAt) {
+    message.imageViewedAt = new Date().toISOString();
+    await writeSupport(data);
+  }
+  res.json({ ok: true });
 });
 app.delete("/api/admin/support/:id", requireAdmin, async (req, res) => {
   const data = req.adminState || await readSupport();

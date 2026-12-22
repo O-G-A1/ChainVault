@@ -3580,8 +3580,10 @@ function supportMessageRow(message, role) {
             minute: "2-digit",
           });
       const image = !deleted && typeof message.image === "string" && /^data:image\/(?:jpeg|png|webp);base64,/.test(message.image)
-        ? `<div class="support-image-wrap"><a class="support-image-link" href="${message.image}" target="_blank" rel="noopener"><img class="support-message-image" src="${message.image}" alt="Image sent in support chat" loading="lazy"></a><a class="support-image-download" href="${message.image}" download="support-image.${message.image.slice(11, message.image.indexOf(";")) === "jpeg" ? "jpg" : message.image.slice(11, message.image.indexOf(";"))}">Download image <span aria-hidden="true">↓</span></a></div>`
-        : "";
+        ? `<div class="support-image-wrap"><img class="support-message-image" src="${message.image}" alt="Image sent in support chat" loading="lazy" draggable="false"${mine ? "" : ` onload="markSupportImageViewed('${role}','${escapeHtml(message.id)}','${role === "admin" ? escapeHtml(adminSupportConversationId || "") : ""}')"`}></div>`
+        : !deleted && message.imageDeletedAt
+          ? '<p class="support-image-deleted">Image permanently deleted after viewing.</p>'
+          : "";
       const body = deleted ? '<p class="support-message-deleted">This message was deleted.</p>' : message.text ? `<p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>` : "";
       const seen = role === "user" ? message.readByAdmin : message.readByUser;
       const receipt = mine && !deleted ? `<span class="support-message-receipt">${message.sendFailed ? `<button type="button" onclick="retrySupportMessage('${role}','${escapeHtml(message.id)}')">Failed · Retry</button>` : seen ? "Seen" : "Sent"}</span>` : "";
@@ -3593,6 +3595,24 @@ const supportChatRenderState = {
   user: { ids: new Set(), revision: 0, inFlight: false, sending: false, pollController: null, snapshot: "", pending: new Map() },
   admin: { ids: new Set(), revision: 0, inFlight: false, sending: false, pollController: null, snapshot: "", pending: new Map() },
 };
+const viewedSupportImageAcks = new Set();
+const pendingSupportImageAcks = new Set();
+async function markSupportImageViewed(role, messageId, conversationId = "") {
+  const key = `${role}:${conversationId}:${messageId}`;
+  if (viewedSupportImageAcks.has(key) || pendingSupportImageAcks.has(key)) return;
+  pendingSupportImageAcks.add(key);
+  try {
+    const path = role === "admin"
+      ? `/api/admin/support/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/image-viewed`
+      : `/api/support/messages/${encodeURIComponent(messageId)}/image-viewed`;
+    await api(path, { method: "POST" });
+    viewedSupportImageAcks.add(key);
+  } catch {
+    // A later render can retry the acknowledgement if the request failed.
+  } finally {
+    pendingSupportImageAcks.delete(key);
+  }
+}
 const supportMessageRetries = {};
 function newSupportMessageId() {
   return window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
