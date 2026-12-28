@@ -1,7 +1,8 @@
 const app = document.querySelector("#app");
 let token = localStorage.getItem("vf_token"),
   me = null,
-  users = [];
+  users = [],
+  adminRecentActivity = [];
 let lockedSupportToken = null;
 let lockedSupportTimer = null;
 let lockedSupportConversation = null;
@@ -4640,6 +4641,112 @@ function showAiTradeOrders() {
   refreshAiRewardProgress();
   backdrop.querySelector("[data-close-ai-orders]")?.focus();
 }
+const ADMIN_ACTIVITY_CATEGORIES = [
+  ["all", "All"],
+  ["withdrawals", "Withdrawals"],
+  ["trades", "Trades"],
+  ["account", "Account & sign-in"],
+];
+function adminActivityCategory(type) {
+  if (type === "withdrawal_attempt" || type === "withdrawal_review")
+    return "withdrawals";
+  if (["ai_trade_open", "ai_trade_close", "meme_trade", "swap"].includes(type))
+    return "trades";
+  if (["deposit_request", "login", "login_failed", "signup"].includes(type))
+    return "account";
+  return "other";
+}
+function adminActivityFiltersMarkup(panelId) {
+  return ADMIN_ACTIVITY_CATEGORIES.map(
+    ([key, label], index) =>
+      `<button class="activity-filter ${index === 0 ? "is-active" : ""}" type="button" onclick="filterAdminActivity('${key}', this, '${panelId}')">${label}</button>`,
+  ).join("");
+}
+function filterAdminActivity(category, button, panelId) {
+  const panel = document.getElementById(panelId);
+  if (!panel) return;
+  panel.querySelectorAll(".activity-filter").forEach((item) =>
+    item.classList.toggle("is-active", item === button),
+  );
+  panel.querySelectorAll(".admin-activity-row").forEach((row) => {
+    row.hidden = category !== "all" && row.dataset.category !== category;
+  });
+}
+function adminActivityRowMarkup(event, showUser = false) {
+  const meta = event.meta || {};
+  const chips = [];
+  if (meta.symbol) chips.push(escapeHtml(meta.symbol));
+  if (meta.amount != null && meta.amount !== "")
+    chips.push(
+      `${escapeHtml(String(meta.amount))}${meta.symbol ? ` ${escapeHtml(meta.symbol)}` : ""}`,
+    );
+  if (meta.destination) chips.push(`→ ${escapeHtml(meta.destination)}`);
+  const badge =
+    event.actor === "admin"
+      ? '<span class="activity-badge is-admin">Admin action</span>'
+      : event.outcome === "blocked"
+        ? '<span class="activity-badge is-blocked">Blocked</span>'
+        : '<span class="activity-badge is-success">Success</span>';
+  return `<div class="tx admin-activity-row" data-category="${adminActivityCategory(event.type)}"><div class="tx-left"><span class="token ${event.outcome === "blocked" ? "is-blocked" : ""}">${event.outcome === "blocked" ? "!" : "•"}</span><div><b>${escapeHtml(event.title || event.type)}${showUser && event.user ? ` · ${escapeHtml(event.user.name)}` : ""}</b> ${badge}<div class="small">${escapeHtml(event.detail || "")}</div>${chips.length ? `<div class="small activity-chips">${chips.join(" · ")}</div>` : ""}</div></div><time class="small admin-activity-time" datetime="${escapeHtml(event.createdAt || "")}" title="${escapeHtml(event.createdAt ? new Date(event.createdAt).toLocaleString() : "")}">${event.createdAt ? timeAgo(event.createdAt) : ""}</time></div>`;
+}
+function adminActivityListMarkup(events, emptyText, showUser = false) {
+  return events.length
+    ? events.map((event) => adminActivityRowMarkup(event, showUser)).join("")
+    : `<p class="earn-empty-state">${emptyText}</p>`;
+}
+function recentAccountActivityCard(events) {
+  return `<div class="card admin-activity-card" style="margin-bottom:18px" id="recentActivityPanel"><div class="admin-activity-head"><div><h3>Recent account activity</h3><p class="small">Withdrawal attempts, trades, deposits, and sign-ins across customer accounts.</p></div><button class="action" type="button" onclick="admin()">Refresh</button></div><div class="admin-activity-filter">${adminActivityFiltersMarkup("recentActivityPanel")}</div><div class="admin-activity-list" id="recentActivityList">${adminActivityListMarkup(events, "No account activity recorded yet.", true)}</div></div>`;
+}
+async function openAdminActivity(userId) {
+  document
+    .querySelector(".admin-activity-modal-bg [data-close-admin-activity]")
+    ?.click();
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-bg ai-orders-modal-bg admin-activity-modal-bg";
+  backdrop.innerHTML = `<section class="modal ai-orders-modal admin-activity-modal" role="dialog" aria-modal="true" aria-labelledby="adminActivityTitle"><div class="modal-head"><div><div class="eyebrow">Admin · Account monitoring</div><h2 id="adminActivityTitle">Account activity</h2></div><button class="close" type="button" aria-label="Close account activity" data-close-admin-activity>×</button></div><p class="ai-orders-modal-copy">Loading account activity…</p></section>`;
+  const close = () => {
+    document.removeEventListener("keydown", onKeyDown);
+    backdrop.remove();
+  };
+  const onKeyDown = (event) => {
+    if (event.key === "Escape") close();
+  };
+  backdrop.addEventListener("click", (event) => {
+    if (
+      event.target === backdrop ||
+      event.target.closest("[data-close-admin-activity]")
+    )
+      close();
+  });
+  document.addEventListener("keydown", onKeyDown);
+  document.body.append(backdrop);
+  try {
+    const data = await api(
+      `/api/admin/users/${encodeURIComponent(userId)}/activity`,
+    );
+    const dialog = backdrop.querySelector(".admin-activity-modal");
+    if (!dialog?.isConnected) return;
+    const attempts = data.withdrawalAttempts || {
+      total: 0,
+      requested: 0,
+      blocked: 0,
+      lastAt: null,
+    };
+    const events = Array.isArray(data.events) ? data.events : [];
+    const tradeCount = events.filter(
+      (event) => adminActivityCategory(event.type) === "trades",
+    ).length;
+    dialog.querySelector(".ai-orders-modal-copy")?.remove();
+    dialog.insertAdjacentHTML(
+      "beforeend",
+      `<div class="admin-activity-content" id="adminActivityPanel"><div class="admin-activity-summary"><div class="admin-activity-stat"><span>Withdrawal attempts (all time)</span><strong>${attempts.total}</strong><small>${attempts.requested} submitted · ${attempts.blocked} blocked${attempts.lastAt ? ` · last ${timeAgo(attempts.lastAt)}` : ""}</small></div><div class="admin-activity-stat"><span>Trades &amp; swaps</span><strong>${tradeCount}</strong></div><div class="admin-activity-stat"><span>Recorded events</span><strong>${events.length}</strong></div></div><div class="admin-activity-filter">${adminActivityFiltersMarkup("adminActivityPanel")}</div><div class="admin-activity-list" id="adminActivityList">${adminActivityListMarkup(events, "No account activity recorded for this user yet.")}</div></div>`,
+    );
+  } catch (error) {
+    const copy = backdrop.querySelector(".ai-orders-modal-copy");
+    if (copy) copy.textContent = error.message;
+  }
+  backdrop.querySelector("[data-close-admin-activity]")?.focus();
+}
 function adminAiTradingMarkup(data) {
   const trades = Array.isArray(data.trades) ? [...data.trades] : [];
   trades.sort(
@@ -5927,18 +6034,31 @@ async function submitWallet(type) {
 async function admin() {
   const routeVersion = navigationVersion;
   try {
-    const { users: allUsers, deposits, withdrawals, supportConversations, referrals, reliefRequests } = await api("/api/admin/bootstrap");
+    const {
+      users: allUsers,
+      deposits,
+      withdrawals,
+      supportConversations,
+      referrals,
+      reliefRequests,
+      activityLog,
+    } = await api("/api/admin/bootstrap");
     if (routeVersion !== navigationVersion) return;
     users = allUsers;
+    adminRecentActivity = Array.isArray(activityLog) ? activityLog : [];
     const customers = users.filter((user) => user.role !== "admin");
     const rows = customers
-      .map(
-        (user) =>
-          `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span>${user.accountLocked ? ' <span class="status off">Locked</span>' : ""}</td><td>${escapeHtml(user.createdAt)}</td><td>${user.lastLoginAt ? `<time class="admin-last-login" data-timeago="${escapeHtml(user.lastLoginAt)}" datetime="${escapeHtml(user.lastLoginAt)}" title="${escapeHtml(new Date(user.lastLoginAt).toLocaleString())}">${timeAgo(user.lastLoginAt)}</time>` : '<span class="small">Never</span>'}</td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`,
-      )
+      .map((user) => {
+        const attempts = user.withdrawalAttempts || {
+          total: 0,
+          requested: 0,
+          blocked: 0,
+        };
+        return `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span>${user.accountLocked ? ' <span class="status off">Locked</span>' : ""}</td><td>${escapeHtml(user.createdAt)}</td><td>${user.lastLoginAt ? `<time class="admin-last-login" data-timeago="${escapeHtml(user.lastLoginAt)}" datetime="${escapeHtml(user.lastLoginAt)}" title="${escapeHtml(new Date(user.lastLoginAt).toLocaleString())}">${timeAgo(user.lastLoginAt)}</time>` : '<span class="small">Never</span>'}</td><td><button class="withdrawal-attempts-link" type="button" onclick="openAdminActivity('${user.id}')" title="View withdrawal attempts and account activity"><strong>${attempts.total}</strong>${attempts.blocked ? `<small>${attempts.blocked} blocked</small>` : ""}</button></td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-activity-action" onclick="openAdminActivity('${user.id}')">Activity</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`;
+      })
       .join("");
     shell(
-      `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header>${adminSupportInbox(supportConversations)}${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Last sign-in</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`,
+      `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header>${adminSupportInbox(supportConversations)}${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}${recentAccountActivityCard(adminRecentActivity)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Last sign-in</th><th>Withdrawal tries</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`,
       "admin",
     );
     startTimeRefresh();

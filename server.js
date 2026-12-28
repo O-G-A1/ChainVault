@@ -261,6 +261,7 @@ const INITIAL_DATA = {
   sessions: {},
   depositRequests: [],
   withdrawalRequests: [],
+  userActivityLog: [],
   supportConversations: [],
   users: [
     {
@@ -350,6 +351,10 @@ const initializeData = () => {
         }
         if (!Array.isArray(data.referralRequests)) {
           data.referralRequests = [];
+          changed = true;
+        }
+        if (!Array.isArray(data.userActivityLog)) {
+          data.userActivityLog = [];
           changed = true;
         }
         const seenUsernames = new Set();
@@ -863,6 +868,49 @@ const addTransaction = (user, transaction) =>
     createdAt: new Date().toISOString(),
     ...transaction,
   });
+// Admin-facing audit trail for important account actions. Never store
+// passwords, full wallet addresses, or bank account numbers here.
+const ACTIVITY_LOG_LIMIT = 3000;
+const maskDestination = (value) => {
+  const text = typeof value === "string" ? value.trim() : "";
+  return text.length > 10 ? `${text.slice(0, 6)}…${text.slice(-4)}` : text;
+};
+const recordActivity = (data, entry) => {
+  if (!Array.isArray(data.userActivityLog)) data.userActivityLog = [];
+  data.userActivityLog.unshift({
+    id: id(),
+    createdAt: new Date().toISOString(),
+    actor: "user",
+    outcome: "success",
+    meta: {},
+    ...entry,
+  });
+  if (data.userActivityLog.length > ACTIVITY_LOG_LIMIT)
+    data.userActivityLog.length = ACTIVITY_LOG_LIMIT;
+};
+const withdrawalAttemptSummary = (events, requests, userId) => {
+  const summary = { total: 0, requested: 0, blocked: 0, lastAt: null };
+  const countedRequestIds = new Set();
+  for (const event of events || []) {
+    if (event.userId !== userId || event.type !== "withdrawal_attempt")
+      continue;
+    summary.total += 1;
+    if (event.outcome === "success") summary.requested += 1;
+    else summary.blocked += 1;
+    if (!summary.lastAt) summary.lastAt = event.createdAt;
+    if (event.meta?.requestId) countedRequestIds.add(event.meta.requestId);
+  }
+  // Existing send requests created before logging was added still count as
+  // successful withdrawal attempts; avoid double-counting logged ones.
+  for (const request of requests || []) {
+    if (request.userId !== userId || countedRequestIds.has(request.id)) continue;
+    summary.total += 1;
+    summary.requested += 1;
+    if (!summary.lastAt || summary.lastAt < request.createdAt)
+      summary.lastAt = request.createdAt;
+  }
+  return summary;
+};
 const normalizeAdminCreditDisplay = (transaction) => {
   if (!transaction || !ASSET_SYMBOLS.includes(transaction.asset))
     return transaction;
@@ -1399,6 +1447,12 @@ app.post("/api/auth/signup", async (req, res) => {
     transactions: [],
   };
   data.users.push(user);
+  recordActivity(data, {
+    userId,
+    type: "signup",
+    title: "Account created",
+    detail: "New account registered",
+  });
   const token = id();
   await write(data);
   await saveSession(token, user.id, Date.now());
@@ -1425,10 +1479,28 @@ app.post("/api/auth/login", async (req, res) => {
       normalizeUsername(entry.username) === normalizedIdentifier ||
       entry.email.toLowerCase() === identifier.toLowerCase(),
   );
-  if (!user || !verifyPassword(req.body.password || "", user.password))
+  if (!user || !verifyPassword(req.body.password || "", user.password)) {
+    if (user) {
+      recordActivity(data, {
+        userId: user.id,
+        type: "login_failed",
+        outcome: "blocked",
+        title: "Sign-in failed",
+        detail: "Incorrect email or password",
+      });
+      await write(data);
+    }
     return res.status(401).json({ error: "Incorrect email or password." });
+  }
   if (user.accountLocked)
     {
+      recordActivity(data, {
+        userId: user.id,
+        type: "login_failed",
+        outcome: "blocked",
+        title: "Sign-in blocked",
+        detail: "Account locked",
+      });
       const supportToken = crypto.randomBytes(32).toString("hex");
       user.lockedSupportTokenHash = crypto.createHash("sha256").update(supportToken).digest("hex");
       user.lockedSupportTokenExpiresAt = Date.now() + 30 * 60_000;
@@ -1456,6 +1528,12 @@ app.post("/api/auth/login", async (req, res) => {
       );
   processMaturedStakes(user, market);
   processMaturedAiTradeRewards(user, market);
+  recordActivity(data, {
+    userId: user.id,
+    type: "login",
+    title: "Signed in",
+    detail: "Successful sign-in",
+  });
   const token = id();
   await write(data);
   await saveSession(token, user.id, Date.now());
@@ -2201,6 +2279,15 @@ app.get("/api/admin/bootstrap", requireAdmin, async (req, res) => {
   if (balancesChanged) await write(data);
   expireSupportMessages(data);
   const userById = new Map(data.users.map((user) => [user.id, user]));
+  const activityLog = Array.isArray(data.userActivityLog)
+    ? data.userActivityLog
+    : [];
+  const withdrawalAttempts = new Map(
+    data.users.map((user) => [
+      user.id,
+      withdrawalAttemptSummary(activityLog, data.withdrawalRequests, user.id),
+    ]),
+  );
   const supportConversations = (data.supportConversations || [])
     .map((conversation) => {
       const user = userById.get(conversation.userId);
@@ -2223,7 +2310,20 @@ app.get("/api/admin/bootstrap", requireAdmin, async (req, res) => {
     })
     .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt));
   res.json({
-    users: data.users.map((user) => ({ ...publicUser(user), lastLoginAt: user.lastLoginAt || null })),
+    users: data.users.map((user) => ({
+      ...publicUser(user),
+      lastLoginAt: user.lastLoginAt || null,
+      withdrawalAttempts: withdrawalAttempts.get(user.id),
+    })),
+    activityLog: activityLog.slice(0, 40).map((event) => {
+      const user = userById.get(event.userId);
+      return {
+        ...event,
+        user: user
+          ? { id: user.id, name: user.name, email: user.email }
+          : null,
+      };
+    }),
     deposits: (data.depositRequests || []).map((request) => ({ ...request, user: publicUser(userById.get(request.userId)) })),
     withdrawals: (data.withdrawalRequests || []).map((request) => ({ ...request, user: publicUser(userById.get(request.userId)) })),
     supportConversations,
@@ -2242,6 +2342,29 @@ app.get("/api/admin/bootstrap", requireAdmin, async (req, res) => {
         user: user ? { id: user.id, name: user.name, email: user.email } : null,
       };
     }),
+  });
+});
+app.get("/api/admin/users/:id/activity", requireAdmin, async (req, res) => {
+  const data = await read();
+  const user = data.users.find((entry) => entry.id === req.params.id);
+  if (!user || user.role === "admin")
+    return res.status(404).json({ error: "Customer account not found." });
+  const events = (data.userActivityLog || []).filter(
+    (entry) => entry.userId === user.id,
+  );
+  res.json({
+    user: {
+      id: user.id,
+      name: user.name,
+      username: user.username,
+      email: user.email,
+    },
+    withdrawalAttempts: withdrawalAttemptSummary(
+      events,
+      data.withdrawalRequests,
+      user.id,
+    ),
+    events,
   });
 });
 app.get("/api/admin/users/:id/earn-trades", requireAdmin, async (req, res) => {
@@ -3018,6 +3141,21 @@ app.patch("/api/admin/withdrawals/:id", requireAdmin, async (req, res) => {
       status: "cancelled",
       createdAt: new Date().toISOString(),
     });
+  recordActivity(data, {
+    userId: user.id,
+    actor: "admin",
+    type: "withdrawal_review",
+    title:
+      action === "approve" ? "Send request approved" : "Send request cancelled",
+    detail: `${request.symbol} ${request.amount} · ${request.destinationType === "bank" ? "Bank transfer" : "Crypto address"}`,
+    meta: {
+      requestId: request.id,
+      symbol: request.symbol,
+      amount: request.amount,
+      action,
+      adminId: req.userId,
+    },
+  });
   await write(data);
   res.json({ request, user: publicUser(user) });
 });
@@ -3049,10 +3187,20 @@ app.post("/api/wallet/receive", requireUser, async (req, res) => {
     value: moneyValue(value * (market[symbol]?.usd ?? PRICES[symbol])),
     status: "pending",
   });
+  recordActivity(data, {
+    userId: user.id,
+    type: "deposit_request",
+    title: "Deposit requested",
+    detail: `${symbol} ${value}`,
+    meta: { requestId: request.id, symbol, amount: value },
+  });
   await write(data);
   res.json(publicUser(user));
 });
 app.post("/api/wallet/send", requireUser, async (req, res) => {
+  const data = await read();
+  const user = data.users.find((u) => u.id === req.userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
   const { symbol, amount, address } = req.body,
     destinationType = req.body.destinationType === "bank" ? "bank" : "wallet",
     submittedBankAccount = req.body.bankAccount || {},
@@ -3065,10 +3213,32 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     accountNumber: bankField(submittedBankAccount.accountNumber),
     bankCode: bankField(submittedBankAccount.bankCode),
   };
+  const attemptMeta = {
+    symbol: PRICES[symbol] ? symbol : null,
+    amount: Number.isFinite(value) && value > 0 ? value : null,
+    destinationType,
+    ...(destinationType === "bank"
+      ? {
+          destination: [bankAccount.bankName, bankAccount.country]
+            .filter(Boolean)
+            .join(" · "),
+        }
+      : { destination: maskDestination(address) }),
+  };
+  const blockWithdrawal = async (error, extraMeta = {}) => {
+    recordActivity(data, {
+      userId: user.id,
+      type: "withdrawal_attempt",
+      outcome: "blocked",
+      title: "Withdrawal attempt blocked",
+      detail: error,
+      meta: { ...attemptMeta, ...extraMeta },
+    });
+    await write(data);
+    return res.status(400).json({ error });
+  };
   if (destinationType === "bank" && symbol !== "USDC")
-    return res
-      .status(400)
-      .json({ error: "Bank transfers are available for USDC only." });
+    return blockWithdrawal("Bank transfers are available for USDC only.");
   if (
     !PRICES[symbol] ||
     !Number.isFinite(value) ||
@@ -3082,32 +3252,27 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
       req.body.destinationType &&
       req.body.destinationType !== "wallet")
   )
-    return res
-      .status(400)
-      .json({
-        error:
-          destinationType === "bank"
-            ? "Enter complete bank details and a valid USDC amount."
-            : "Enter a wallet address, asset, and valid amount.",
-      });
-  const data = await read(),
-    user = data.users.find((u) => u.id === req.userId),
-    asset = user.assets.find((a) => a.symbol === symbol),
+    return blockWithdrawal(
+      destinationType === "bank"
+        ? "Enter complete bank details and a valid USDC amount."
+        : "Enter a wallet address, asset, and valid amount.",
+    );
+  const asset = user.assets.find((a) => a.symbol === symbol),
     market = await currentMarketPrices();
   if (Number(asset?.amount || 0) < value)
-    return res.status(400).json({ error: `Insufficient ${symbol} balance.` });
+    return blockWithdrawal(`Insufficient ${symbol} balance.`);
   const balanceValueUsd = portfolioBalanceWithoutProjectCredits(user, market);
   if (
     user.withdrawalLimit != null &&
     Number(user.withdrawalLimit) >= 0 &&
     balanceValueUsd < Number(user.withdrawalLimit)
   )
-    return res.status(400).json({
-      error:
-        (typeof user.withdrawalLimitMessage === "string" &&
-        user.withdrawalLimitMessage.trim()) ||
+    return blockWithdrawal(
+      (typeof user.withdrawalLimitMessage === "string" &&
+      user.withdrawalLimitMessage.trim()) ||
         `Your total balance must reach ${moneyValue(Number(user.withdrawalLimit))} before withdrawal is allowed.`,
-    });
+      { balanceValueUsd, withdrawalLimit: Number(user.withdrawalLimit) },
+    );
   const request = {
     id: id(),
     userId: user.id,
@@ -3135,6 +3300,14 @@ app.post("/api/wallet/send", requireUser, async (req, res) => {
     amount: `-${value.toFixed(ASSET_DECIMALS[symbol])}`,
     value: moneyValue(value * (market[symbol]?.usd ?? PRICES[symbol])),
     status: "pending",
+  });
+  recordActivity(data, {
+    userId: user.id,
+    type: "withdrawal_attempt",
+    outcome: "success",
+    title: "Withdrawal requested",
+    detail: `${symbol} ${value} · ${destinationType === "bank" ? "Bank transfer" : "Crypto address"}`,
+    meta: { ...attemptMeta, requestId: request.id },
   });
   await write(data);
   res.json(publicUser(user));
@@ -3204,6 +3377,13 @@ app.post("/api/wallet/swap", requireUser, async (req, res) => {
     amount: `-${value.toFixed(ASSET_DECIMALS[from])}`,
     value: moneyValue(value * fromPrice),
     status: "completed",
+  });
+  recordActivity(data, {
+    userId: user.id,
+    type: "swap",
+    title: `${from} swap`,
+    detail: `${from} → ${to} · ${value} ${from} for ${received} ${to}`,
+    meta: { from, to, amount: value, received },
   });
   await write(data);
   res.json({
@@ -3369,6 +3549,13 @@ app.post("/api/earn/trades", requireUser, async (req, res) => {
       .slice(0, 100),
   ];
   refreshBalanceAtMarket(user, market);
+  recordActivity(data, {
+    userId: user.id,
+    type: "ai_trade_open",
+    title: "AI spot order opened",
+    detail: `${side.toUpperCase()} ${pair} · ${moneyValue(executedNotionalUsd)}`,
+    meta: { tradeId: trade.id, pair, side, notionalUsd: executedNotionalUsd },
+  });
   await write(data);
   res.status(201).json({
     user: publicUser(user, market),
@@ -3501,6 +3688,13 @@ app.post("/api/earn/meme-trades", requireUser, async (req, res) => {
     status: "completed",
     projectOnly: true,
   });
+  recordActivity(data, {
+    userId: user.id,
+    type: "meme_trade",
+    title: "Meme project buy",
+    detail: `${asset.symbol} · ${moneyValue(orderUsd)}`,
+    meta: { tradeId: trade.id, symbol: asset.symbol, amountUsd: orderUsd },
+  });
   await write(data);
   res.status(201).json({ user: publicUser(user), trade });
 });
@@ -3559,6 +3753,18 @@ app.post("/api/earn/trades/:id/close", requireUser, async (req, res) => {
     if (rewardsChanged) await write(data);
     return res.status(result.status).json({ error: result.error });
   }
+  recordActivity(data, {
+    userId: user.id,
+    type: "ai_trade_close",
+    title: "AI spot order closed",
+    detail: `${trade.side.toUpperCase()} ${trade.pair} · ${moneyValue(trade.notionalUsd)}`,
+    meta: {
+      tradeId: trade.id,
+      pair: trade.pair,
+      side: trade.side,
+      notionalUsd: trade.notionalUsd,
+    },
+  });
   await write(data);
   res.json({
     user: publicUser(user, market),
