@@ -3422,7 +3422,7 @@ function auth(mode) {
   homeButton.type = "button";
   homeButton.className = "auth-home";
   homeButton.setAttribute("aria-label", "Back to main page");
-  homeButton.innerHTML = '<span aria-hidden="true">←</span> Main page';
+  homeButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7"/></svg>';
   homeButton.addEventListener("click", landing);
   app.querySelector(".auth-card")?.prepend(homeButton);
   localizeApp(app);
