@@ -18,6 +18,7 @@ import {
   saveSession,
   removeLegacySession,
   deleteSession,
+  deleteSessionsForUser,
 } from "./lib/mongoStorage.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -222,6 +223,24 @@ const requireUser = async (req, res, next) => {
   if (!userId)
     return res.status(401).json({ error: "Please sign in to continue." });
   req.userId = userId;
+  next();
+};
+const requireLockedSupport = async (req, res, next) => {
+  const supplied = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!/^[a-f0-9]{64}$/i.test(supplied))
+    return res.status(401).json({ error: "Support access has expired. Try signing in again." });
+  const data = await read();
+  const digest = crypto.createHash("sha256").update(supplied).digest();
+  const user = data.users.find((entry) => {
+    if (!entry.accountLocked || !entry.lockedSupportTokenHash ||
+        Number(entry.lockedSupportTokenExpiresAt) <= Date.now()) return false;
+    const expected = Buffer.from(entry.lockedSupportTokenHash, "hex");
+    return expected.length === digest.length && crypto.timingSafeEqual(expected, digest);
+  });
+  if (!user)
+    return res.status(401).json({ error: "Support access has expired. Try signing in again." });
+  req.userId = user.id;
+  req.lockedSupportData = data;
   next();
 };
 const requireAdmin = async (req, res, next) => {
@@ -1409,13 +1428,22 @@ app.post("/api/auth/login", async (req, res) => {
   if (!user || !verifyPassword(req.body.password || "", user.password))
     return res.status(401).json({ error: "Incorrect email or password." });
   if (user.accountLocked)
-    return res.status(403).json({
-      error: [
+    {
+      const supportToken = crypto.randomBytes(32).toString("hex");
+      user.lockedSupportTokenHash = crypto.createHash("sha256").update(supportToken).digest("hex");
+      user.lockedSupportTokenExpiresAt = Date.now() + 30 * 60_000;
+      await write(data);
+      await deleteSessionsForUser(user.id);
+      return res.status(403).json({
+        locked: true,
+        supportToken,
+        error: [
         "This account is locked.",
         user.accountLockReason && `Reason: ${user.accountLockReason}`,
         user.accountUnlockInstructions && `How to unlock: ${user.accountUnlockInstructions}`,
-      ].filter(Boolean).join(" "),
-    });
+        ].filter(Boolean).join(" "),
+      });
+    }
   if (!user.password.includes(":")) user.password = hash(req.body.password);
   if (!Array.isArray(user.stakes)) user.stakes = [];
   user.lastLoginAt = new Date().toISOString();
@@ -1441,7 +1469,7 @@ app.post("/api/auth/heartbeat", requireUser, (_req, res) => {
   res.json({ ok: true });
 });
 const publicUser = (
-  { password, usedSwapQuoteNonces, ...user },
+  { password, usedSwapQuoteNonces, lockedSupportTokenHash, lockedSupportTokenExpiresAt, ...user },
   market = PRICES,
 ) => {
   const safeUser = { ...user };
@@ -1625,6 +1653,56 @@ app.post("/api/earn/crypto-relief", requireUser, async (req, res) => {
   data.cryptoReliefRequests.unshift(request);
   await write(data);
   res.status(201).json(request);
+});
+app.get("/api/locked-support/conversation", requireLockedSupport, async (req, res) => {
+  const data = req.lockedSupportData;
+  let changed = expireSupportMessages(data);
+  const conversation = (data.supportConversations || []).find((entry) => entry.userId === req.userId) || null;
+  let readChanged = false;
+  (conversation?.messages || []).forEach((message) => {
+    if (message.senderRole === "admin" && !message.readByUser) {
+      message.readByUser = true;
+      changed = true;
+      readChanged = true;
+    }
+  });
+  if (changed) await writeSupport(data);
+  res.set("Cache-Control", "no-store");
+  const typing = (data.supportTyping || []).some(
+    (entry) => entry.userId === req.userId && entry.senderRole === "admin" && supportTypingIsActive(entry),
+  );
+  if (!changed && conversation && req.query.since === conversation.updatedAt && req.query.after === String(conversation.messages.at(-1)?.id || ""))
+    return res.json({ unchanged: true, typing });
+  res.json({ ...supportConversationUpdate(conversation, req.query.after), typing });
+});
+app.post("/api/locked-support/messages", requireLockedSupport, async (req, res) => {
+  const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
+  if (!text || text.length > 2000)
+    return res.status(400).json({ error: "Messages must contain 1–2,000 characters." });
+  const data = req.lockedSupportData;
+  expireSupportMessages(data);
+  const user = data.users.find((entry) => entry.id === req.userId);
+  data.supportConversations ||= [];
+  let conversation = data.supportConversations.find((entry) => entry.userId === req.userId);
+  const now = new Date().toISOString();
+  if (!conversation) {
+    conversation = { id: id(), userId: user.id, createdAt: now, updatedAt: now, messages: [] };
+    data.supportConversations.push(conversation);
+  }
+  const messageId = /^[a-z0-9-]{16,80}$/i.test(req.body.clientMessageId || "") ? req.body.clientMessageId : id();
+  if (conversation.messages.some((message) => message.id === messageId && message.senderId === user.id))
+    return res.json({ conversation });
+  const message = {
+    id: messageId, senderId: user.id, senderRole: "user", senderName: user.name,
+    text, createdAt: now, readByUser: true, readByAdmin: false,
+  };
+  conversation.messages.push(message);
+  conversation.updatedAt = now;
+  data.supportTyping = (data.supportTyping || []).filter((entry) => !(entry.userId === user.id && entry.senderRole === "user"));
+  if (await appendSupportMessageData({ userId: user.id, conversationId: conversation.id, senderId: user.id, senderRole: "user", message }))
+    return res.json({ conversation: { ...conversation, partial: true, messages: [message] } });
+  await writeSupport(data);
+  res.json({ conversation });
 });
 app.get("/api/support/unread", requireUser, async (req, res) => {
   const data = await readSupport();
@@ -2416,6 +2494,9 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
         if ((typeof session === "string" ? session : session.userId) === user.id)
           delete data.sessions[token];
       });
+    } else {
+      delete user.lockedSupportTokenHash;
+      delete user.lockedSupportTokenExpiresAt;
     }
   }
   for (const field of ["accountLockReason", "accountUnlockInstructions"]) {
@@ -2479,6 +2560,7 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
       });
   }
   await write(data);
+  if (req.body.accountLocked === true) await deleteSessionsForUser(user.id);
   if (priorUsername) await releaseUsername(user.id, priorUsername);
   res.json(publicUser(user));
 });

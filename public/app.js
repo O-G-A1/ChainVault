@@ -2,6 +2,9 @@ const app = document.querySelector("#app");
 let token = localStorage.getItem("vf_token"),
   me = null,
   users = [];
+let lockedSupportToken = null;
+let lockedSupportTimer = null;
+let lockedSupportConversation = null;
 let supportChatTimer = null;
 let supportBadgeTimer = null;
 let adminSupportInboxTimer = null;
@@ -154,7 +157,12 @@ const api = async (url, options = {}) => {
     const data = contentType.includes("application/json")
       ? await response.json()
       : { error: `Server returned ${response.status} instead of JSON.` };
-    if (!response.ok) throw new Error(data.error || "Something went wrong.");
+    if (!response.ok) {
+      const error = new Error(data.error || "Something went wrong.");
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
     return data;
   } finally {
     if (loadingButton) {
@@ -3404,6 +3412,8 @@ async function loadLandingMarkets() {
   }
 }
 function auth(mode) {
+  if (lockedSupportTimer) clearInterval(lockedSupportTimer);
+  lockedSupportTimer = null;
   activeRoute = "auth";
   activeAuthMode = mode;
   applyLanguageDocument();
@@ -3462,9 +3472,87 @@ async function submitAuth(mode) {
     dashboard();
   } catch (error) {
     const errorElement = document.getElementById("err");
-    if (errorElement)
-      errorElement.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
+    if (errorElement) {
+      const supportAction = error.data?.locked && error.data.supportToken
+        ? `<button class="action secondary locked-support-open" type="button" onclick="openLockedAccountSupport()">Chat with support</button>`
+        : "";
+      if (error.data?.locked) lockedSupportToken = error.data.supportToken;
+      errorElement.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>${supportAction}`;
+    }
   }
+}
+async function lockedSupportRequest(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${lockedSupportToken}`,
+      ...options.headers,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Support chat is unavailable.");
+  return data;
+}
+function renderLockedSupportMessages() {
+  const list = document.getElementById("lockedSupportMessages");
+  if (!list) return;
+  const messages = lockedSupportConversation?.messages || [];
+  list.innerHTML = messages.length
+    ? messages.map((message) => `<article class="support-message ${message.senderRole === "admin" ? "from-admin" : "from-user"}"><div class="support-message-author">${message.senderRole === "admin" ? "OnchainVault support" : "You"}</div><div class="support-message-text">${escapeHtml(message.deletedAt ? "Message deleted" : message.text || "")}</div><time>${escapeHtml(new Date(message.createdAt).toLocaleString())}</time></article>`).join("")
+    : '<p class="small">Send a message to contact support.</p>';
+  list.scrollTop = list.scrollHeight;
+}
+async function refreshLockedSupport() {
+  if (!lockedSupportToken || !document.getElementById("lockedSupportMessages")) return;
+  try {
+    const params = new URLSearchParams();
+    params.set("since", lockedSupportConversation?.updatedAt || "none");
+    params.set("after", lockedSupportConversation?.messages?.at(-1)?.id || "");
+    const response = await lockedSupportRequest(`/api/locked-support/conversation?${params}`);
+    if (!response.unchanged) {
+      if (response.conversation?.partial && lockedSupportConversation) {
+        lockedSupportConversation.messages.push(...(response.conversation.messages || []));
+        lockedSupportConversation.updatedAt = response.conversation.updatedAt;
+      } else lockedSupportConversation = response.conversation || null;
+      renderLockedSupportMessages();
+    }
+  } catch (error) {
+    const status = document.getElementById("lockedSupportStatus");
+    if (status) status.textContent = error.message;
+  }
+}
+async function sendLockedSupportMessage(event) {
+  event.preventDefault();
+  const input = document.getElementById("lockedSupportInput");
+  const button = document.getElementById("lockedSupportSend");
+  const text = input?.value.trim();
+  if (!text || button?.disabled) return;
+  button.disabled = true;
+  try {
+    const response = await lockedSupportRequest("/api/locked-support/messages", {
+      method: "POST",
+      body: JSON.stringify({ text, clientMessageId: newSupportMessageId() }),
+    });
+    lockedSupportConversation = mergeSupportConversation(lockedSupportConversation, response.conversation);
+    input.value = "";
+    renderLockedSupportMessages();
+    const status = document.getElementById("lockedSupportStatus");
+    if (status) status.textContent = "Message sent.";
+  } catch (error) {
+    const status = document.getElementById("lockedSupportStatus");
+    if (status) status.textContent = error.message;
+  } finally {
+    if (button?.isConnected) button.disabled = false;
+  }
+}
+async function openLockedAccountSupport() {
+  if (!lockedSupportToken) return;
+  if (lockedSupportTimer) clearInterval(lockedSupportTimer);
+  lockedSupportConversation = null;
+  app.innerHTML = `<section class="auth-shell"><div class="auth-card locked-support-card"><div class="modal-head"><h1>Chat with support</h1><button class="close" type="button" aria-label="Back to sign in" onclick="auth('login')">×</button></div><p>Support access is limited to this conversation while your account is locked.</p><div class="locked-support-messages" id="lockedSupportMessages" aria-live="polite"><p class="small">Loading conversation…</p></div><form onsubmit="sendLockedSupportMessage(event)"><label class="sr-only" for="lockedSupportInput">Message support</label><textarea class="input" id="lockedSupportInput" rows="3" maxlength="2000" placeholder="Write a message…" required></textarea><button class="primary wide" id="lockedSupportSend" type="submit">Send message</button><p class="small" id="lockedSupportStatus" role="status" aria-live="polite"></p></form></div></section>`;
+  lockedSupportTimer = setInterval(refreshLockedSupport, 5000);
+  await refreshLockedSupport();
 }
 function shell(body, tab = "dashboard") {
   activeRoute = tab;
