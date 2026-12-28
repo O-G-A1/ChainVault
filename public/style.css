@@ -264,6 +264,13 @@ nav {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.password-toggle .password-eye-slash {
+  opacity: 1;
+  transition: opacity 120ms ease;
+}
+.password-toggle.is-visible .password-eye-slash {
+  opacity: 0;
+}
 .send-methods {
   display: grid;
   grid-template-columns: 1fr 1fr;
