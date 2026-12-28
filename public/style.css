@@ -224,6 +224,46 @@ nav {
   color: #adb3c3;
   opacity: 0.8;
 }
+.password-input-wrap {
+  position: relative;
+}
+.password-input-wrap .input {
+  padding-right: 48px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  padding: 6px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.password-toggle:hover,
+.password-toggle:focus-visible {
+  color: var(--text);
+  background: var(--surface2);
+  outline: none;
+}
+.password-toggle:focus-visible {
+  box-shadow: 0 0 0 2px var(--purple);
+}
+.password-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .send-methods {
   display: grid;
   grid-template-columns: 1fr 1fr;
