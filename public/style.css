@@ -445,6 +445,15 @@ nav {
 .activity-badge.is-blocked { color: #ff9ea9; background: #3b242d; }
 .activity-badge.is-admin { color: #c9c0ff; background: #282244; }
 .activity-chips { margin-top: 3px; color: #a9b4c9; }
+.admin-activity-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-activity-controls button:disabled { opacity: 0.45; cursor: not-allowed; }
+.delete-all-btn { border: 1px solid #7b3b48; color: #ffb2b7; background: #2b1d23; }
+.delete-all-btn:hover:not(:disabled) { border-color: #b95b68; background: #39232b; }
+.admin-activity-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 14px 0 6px; }
+.activity-select-all { display: inline-flex; align-items: center; gap: 7px; color: #a7b0c3; font-size: 11px; font-weight: 650; cursor: pointer; }
+.activity-select-all input, .activity-select input { accent-color: var(--purple); cursor: pointer; }
+.activity-select { display: flex; align-items: flex-start; padding-top: 9px; }
+.admin-activity-toolbar .admin-activity-filter { margin: 0; }
 .admin-activity-modal { grid-template-rows: auto minmax(0, 1fr); }
 .admin-activity-content { min-height: 0; padding: 0 24px 20px; overflow-y: auto; overscroll-behavior: contain; }
 .admin-activity-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; padding: 16px 0 4px; }

@@ -4671,8 +4671,51 @@ function filterAdminActivity(category, button, panelId) {
   panel.querySelectorAll(".admin-activity-row").forEach((row) => {
     row.hidden = category !== "all" && row.dataset.category !== category;
   });
+  updateActivitySelection(panelId);
 }
-function adminActivityRowMarkup(event, showUser = false) {
+function getSelectedActivityIds(panelId) {
+  const panel = document.getElementById(panelId);
+  return panel
+    ? [...panel.querySelectorAll(".activity-checkbox:checked")].map(
+        (box) => box.value,
+      )
+    : [];
+}
+function updateActivitySelection(panelId) {
+  const panel = document.getElementById(panelId);
+  if (!panel) return;
+  const count = getSelectedActivityIds(panelId).length;
+  const button = panel.querySelector(".delete-selected-btn");
+  if (button) {
+    button.disabled = count === 0;
+    button.textContent = count
+      ? `Delete selected (${count})`
+      : "Delete selected";
+  }
+  const selectAll = panel.querySelector(".activity-select-all input");
+  if (selectAll) {
+    const visibleRows = [...panel.querySelectorAll(".admin-activity-row")].filter(
+      (row) => !row.hidden,
+    );
+    const checked = visibleRows.filter((row) =>
+      row.querySelector(".activity-checkbox")?.checked,
+    ).length;
+    selectAll.checked = visibleRows.length > 0 && checked === visibleRows.length;
+    selectAll.indeterminate = checked > 0 && checked < visibleRows.length;
+  }
+}
+function toggleAllActivitySelection(panelId, checked) {
+  const panel = document.getElementById(panelId);
+  if (!panel) return;
+  panel.querySelectorAll(".admin-activity-row").forEach((row) => {
+    if (row.hidden) return;
+    const box = row.querySelector(".activity-checkbox");
+    if (box) box.checked = checked;
+  });
+  updateActivitySelection(panelId);
+}
+function adminActivityRowMarkup(event, options = {}) {
+  const { showUser = false, selectable = false, panelId = "" } = options;
   const meta = event.meta || {};
   const chips = [];
   if (meta.symbol) chips.push(escapeHtml(meta.symbol));
@@ -4687,15 +4730,60 @@ function adminActivityRowMarkup(event, showUser = false) {
       : event.outcome === "blocked"
         ? '<span class="activity-badge is-blocked">Blocked</span>'
         : '<span class="activity-badge is-success">Success</span>';
-  return `<div class="tx admin-activity-row" data-category="${adminActivityCategory(event.type)}"><div class="tx-left"><span class="token ${event.outcome === "blocked" ? "is-blocked" : ""}">${event.outcome === "blocked" ? "!" : "•"}</span><div><b>${escapeHtml(event.title || event.type)}${showUser && event.user ? ` · ${escapeHtml(event.user.name)}` : ""}</b> ${badge}<div class="small">${escapeHtml(event.detail || "")}</div>${chips.length ? `<div class="small activity-chips">${chips.join(" · ")}</div>` : ""}</div></div><time class="small admin-activity-time" datetime="${escapeHtml(event.createdAt || "")}" title="${escapeHtml(event.createdAt ? new Date(event.createdAt).toLocaleString() : "")}">${event.createdAt ? timeAgo(event.createdAt) : ""}</time></div>`;
+  const checkbox = selectable
+    ? `<label class="activity-select"><input class="activity-checkbox" type="checkbox" value="${escapeHtml(event.id)}" aria-label="Select activity entry" onchange="updateActivitySelection('${panelId}')"></label>`
+    : "";
+  return `<div class="tx admin-activity-row" data-category="${adminActivityCategory(event.type)}">${checkbox}<div class="tx-left"><span class="token ${event.outcome === "blocked" ? "is-blocked" : ""}">${event.outcome === "blocked" ? "!" : "•"}</span><div><b>${escapeHtml(event.title || event.type)}${showUser && event.user ? ` · ${escapeHtml(event.user.name)}` : ""}</b> ${badge}<div class="small">${escapeHtml(event.detail || "")}</div>${chips.length ? `<div class="small activity-chips">${chips.join(" · ")}</div>` : ""}</div></div><time class="small admin-activity-time" datetime="${escapeHtml(event.createdAt || "")}" title="${escapeHtml(event.createdAt ? new Date(event.createdAt).toLocaleString() : "")}">${event.createdAt ? timeAgo(event.createdAt) : ""}</time></div>`;
 }
-function adminActivityListMarkup(events, emptyText, showUser = false) {
+function adminActivityListMarkup(events, emptyText, options = {}) {
   return events.length
-    ? events.map((event) => adminActivityRowMarkup(event, showUser)).join("")
+    ? events.map((event) => adminActivityRowMarkup(event, options)).join("")
     : `<p class="earn-empty-state">${emptyText}</p>`;
 }
+async function deleteSelectedAdminActivity(panelId) {
+  const ids = getSelectedActivityIds(panelId);
+  if (ids.length) await deleteAdminActivity({ ids }, panelId);
+}
+async function deleteAllAdminActivity() {
+  await deleteAdminActivity({ all: true }, "recentActivityPanel");
+}
+async function deleteUserAdminActivity(userId, panelId) {
+  await deleteAdminActivity({ userId }, panelId);
+}
+async function deleteAdminActivity(payload, panelId) {
+  const message = payload.all
+    ? "Permanently delete ALL recorded account activity? This frees storage and cannot be undone."
+    : payload.userId
+      ? "Permanently delete all recorded activity for this account? This cannot be undone."
+      : `Permanently delete ${payload.ids.length} selected ${payload.ids.length === 1 ? "activity entry" : "activity entries"}? This cannot be undone.`;
+  const confirmed = await inAppDialog({
+    title: "Delete account activity",
+    message,
+    confirmLabel: "Delete permanently",
+    cancelLabel: "Cancel",
+  });
+  if (!confirmed) return;
+  try {
+    const result = await api("/api/admin/activity", {
+      method: "DELETE",
+      body: JSON.stringify(payload),
+    });
+    if (panelId === "adminActivityPanel") {
+      const backdrop = document.querySelector(".admin-activity-modal-bg");
+      const userId = backdrop?.dataset.userId;
+      backdrop?.remove();
+      if (userId) await openAdminActivity(userId);
+    } else {
+      await admin();
+    }
+    if (result.deleted === 0)
+      showNotice("Those activity entries were already removed.");
+  } catch (error) {
+    showNotice(error.message);
+  }
+}
 function recentAccountActivityCard(events) {
-  return `<div class="card admin-activity-card" style="margin-bottom:18px" id="recentActivityPanel"><div class="admin-activity-head"><div><h3>Recent account activity</h3><p class="small">Withdrawal attempts, trades, deposits, and sign-ins across customer accounts.</p></div><button class="action" type="button" onclick="admin()">Refresh</button></div><div class="admin-activity-filter">${adminActivityFiltersMarkup("recentActivityPanel")}</div><div class="admin-activity-list" id="recentActivityList">${adminActivityListMarkup(events, "No account activity recorded yet.", true)}</div></div>`;
+  return `<div class="card admin-activity-card" style="margin-bottom:18px" id="recentActivityPanel"><div class="admin-activity-head"><div><h3>Recent account activity</h3><p class="small">Withdrawal attempts, trades, deposits, and sign-ins across customer accounts.</p></div><div class="admin-activity-controls"><button class="action" type="button" onclick="admin()">Refresh</button><button class="action secondary delete-selected-btn" type="button" disabled onclick="deleteSelectedAdminActivity('recentActivityPanel')">Delete selected</button><button class="action delete-all-btn" type="button" ${events.length ? "" : "disabled"} onclick="deleteAllAdminActivity()">Delete all</button></div></div><div class="admin-activity-toolbar"><label class="activity-select-all"><input type="checkbox" onchange="toggleAllActivitySelection('recentActivityPanel', this.checked)"> Select all visible</label><div class="admin-activity-filter">${adminActivityFiltersMarkup("recentActivityPanel")}</div></div><div class="admin-activity-list" id="recentActivityList">${adminActivityListMarkup(events, "No account activity recorded yet.", { showUser: true, selectable: true, panelId: "recentActivityPanel" })}</div></div>`;
 }
 async function openAdminActivity(userId) {
   document
@@ -4703,6 +4791,7 @@ async function openAdminActivity(userId) {
     ?.click();
   const backdrop = document.createElement("div");
   backdrop.className = "modal-bg ai-orders-modal-bg admin-activity-modal-bg";
+  backdrop.dataset.userId = userId;
   backdrop.innerHTML = `<section class="modal ai-orders-modal admin-activity-modal" role="dialog" aria-modal="true" aria-labelledby="adminActivityTitle"><div class="modal-head"><div><div class="eyebrow">Admin · Account monitoring</div><h2 id="adminActivityTitle">Account activity</h2></div><button class="close" type="button" aria-label="Close account activity" data-close-admin-activity>×</button></div><p class="ai-orders-modal-copy">Loading account activity…</p></section>`;
   const close = () => {
     document.removeEventListener("keydown", onKeyDown);
@@ -4739,7 +4828,7 @@ async function openAdminActivity(userId) {
     dialog.querySelector(".ai-orders-modal-copy")?.remove();
     dialog.insertAdjacentHTML(
       "beforeend",
-      `<div class="admin-activity-content" id="adminActivityPanel"><div class="admin-activity-summary"><div class="admin-activity-stat"><span>Withdrawal attempts (all time)</span><strong>${attempts.total}</strong><small>${attempts.requested} submitted · ${attempts.blocked} blocked${attempts.lastAt ? ` · last ${timeAgo(attempts.lastAt)}` : ""}</small></div><div class="admin-activity-stat"><span>Trades &amp; swaps</span><strong>${tradeCount}</strong></div><div class="admin-activity-stat"><span>Recorded events</span><strong>${events.length}</strong></div></div><div class="admin-activity-filter">${adminActivityFiltersMarkup("adminActivityPanel")}</div><div class="admin-activity-list" id="adminActivityList">${adminActivityListMarkup(events, "No account activity recorded for this user yet.")}</div></div>`,
+      `<div class="admin-activity-content" id="adminActivityPanel"><div class="admin-activity-summary"><div class="admin-activity-stat"><span>Withdrawal attempts (all time)</span><strong>${attempts.total}</strong><small>${attempts.requested} submitted · ${attempts.blocked} blocked${attempts.lastAt ? ` · last ${timeAgo(attempts.lastAt)}` : ""}</small></div><div class="admin-activity-stat"><span>Trades &amp; swaps</span><strong>${tradeCount}</strong></div><div class="admin-activity-stat"><span>Recorded events</span><strong>${events.length}</strong></div></div><div class="admin-activity-toolbar"><label class="activity-select-all"><input type="checkbox" onchange="toggleAllActivitySelection('adminActivityPanel', this.checked)"> Select all visible</label><div class="admin-activity-controls"><button class="action secondary delete-selected-btn" type="button" disabled onclick="deleteSelectedAdminActivity('adminActivityPanel')">Delete selected</button><button class="action delete-all-btn" type="button" ${events.length ? "" : "disabled"} onclick="deleteUserAdminActivity('${escapeHtml(userId)}', 'adminActivityPanel')">Clear user history</button></div></div><div class="admin-activity-filter">${adminActivityFiltersMarkup("adminActivityPanel")}</div><div class="admin-activity-list" id="adminActivityList">${adminActivityListMarkup(events, "No account activity recorded for this user yet.", { selectable: true, panelId: "adminActivityPanel" })}</div></div>`,
     );
   } catch (error) {
     const copy = backdrop.querySelector(".ai-orders-modal-copy");

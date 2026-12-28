@@ -2344,6 +2344,31 @@ app.get("/api/admin/bootstrap", requireAdmin, async (req, res) => {
     }),
   });
 });
+app.delete("/api/admin/activity", requireAdmin, async (req, res) => {
+  const data = req.adminState || await read();
+  const log = Array.isArray(data.userActivityLog) ? data.userActivityLog : [];
+  const requestedIds = Array.isArray(req.body?.ids)
+    ? new Set(req.body.ids.filter((entry) => typeof entry === "string"))
+    : null;
+  const userId = typeof req.body?.userId === "string" ? req.body.userId : null;
+  const clearAll = req.body?.all === true;
+  if (!clearAll && !requestedIds && !userId)
+    return res.status(400).json({
+      error: "Select activity entries to delete or clear the entire log.",
+    });
+  if (requestedIds && !requestedIds.size)
+    return res.status(400).json({ error: "No activity entries selected." });
+  const before = log.length;
+  data.userActivityLog = log.filter((entry) => {
+    if (clearAll) return false;
+    if (requestedIds && requestedIds.has(entry.id)) return false;
+    if (userId && entry.userId === userId) return false;
+    return true;
+  });
+  const deleted = before - data.userActivityLog.length;
+  if (deleted) await write(data);
+  res.json({ deleted, remaining: data.userActivityLog.length });
+});
 app.get("/api/admin/users/:id/activity", requireAdmin, async (req, res) => {
   const data = await read();
   const user = data.users.find((entry) => entry.id === req.params.id);
