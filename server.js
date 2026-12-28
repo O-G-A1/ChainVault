@@ -1408,6 +1408,14 @@ app.post("/api/auth/login", async (req, res) => {
   );
   if (!user || !verifyPassword(req.body.password || "", user.password))
     return res.status(401).json({ error: "Incorrect email or password." });
+  if (user.accountLocked)
+    return res.status(403).json({
+      error: [
+        "This account is locked.",
+        user.accountLockReason && `Reason: ${user.accountLockReason}`,
+        user.accountUnlockInstructions && `How to unlock: ${user.accountUnlockInstructions}`,
+      ].filter(Boolean).join(" "),
+    });
   if (!user.password.includes(":")) user.password = hash(req.body.password);
   if (!Array.isArray(user.stakes)) user.stakes = [];
   user.lastLoginAt = new Date().toISOString();
@@ -2395,7 +2403,26 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
     "verified",
     "withdrawalLimit",
     "withdrawalLimitMessage",
+    "accountLockReason",
+    "accountUnlockInstructions",
   ];
+  if (req.body.accountLocked !== undefined) {
+    if (typeof req.body.accountLocked !== "boolean")
+      return res.status(400).json({ error: "Invalid account lock status." });
+    user.accountLocked = req.body.accountLocked;
+    if (user.accountLocked) {
+      Object.keys(data.sessions).forEach((token) => {
+        const session = data.sessions[token];
+        if ((typeof session === "string" ? session : session.userId) === user.id)
+          delete data.sessions[token];
+      });
+    }
+  }
+  for (const field of ["accountLockReason", "accountUnlockInstructions"]) {
+    if (req.body[field] !== undefined &&
+        (typeof req.body[field] !== "string" || req.body[field].trim().length > 500))
+      return res.status(400).json({ error: "Lock reason and unlock instructions must be 500 characters or fewer." });
+  }
   if (
     typeof req.body.withdrawalLimitMessage === "string" &&
     req.body.withdrawalLimitMessage.trim().length > 250
@@ -2416,6 +2443,10 @@ app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
     if (key === "withdrawalLimitMessage") {
       const message = typeof req.body[key] === "string" ? req.body[key].trim() : "";
       user[key] = message;
+      return;
+    }
+    if (key === "accountLockReason" || key === "accountUnlockInstructions") {
+      user[key] = req.body[key].trim();
       return;
     }
     user[key] =
