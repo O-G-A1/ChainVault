@@ -4435,7 +4435,7 @@ function transactionRows(all = false) {
             : tx.status === "pending"
               ? '<span class="status off">Pending</span>'
               : tx.status === "cancelled"
-                ? '<span class="status off">Cancelled</span>'
+                ? `<span class="status off">${escapeHtml(tx.cancelLabel || "Cancelled")}</span>`
                 : "";
 
         const when = tx.createdAt
@@ -6137,17 +6137,13 @@ async function admin() {
     adminRecentActivity = Array.isArray(activityLog) ? activityLog : [];
     const customers = users.filter((user) => user.role !== "admin");
     const rows = customers
-      .map((user) => {
-        const attempts = user.withdrawalAttempts || {
-          total: 0,
-          requested: 0,
-          blocked: 0,
-        };
-        return `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span>${user.accountLocked ? ' <span class="status off">Locked</span>' : ""}</td><td>${escapeHtml(user.createdAt)}</td><td>${user.lastLoginAt ? `<time class="admin-last-login" data-timeago="${escapeHtml(user.lastLoginAt)}" datetime="${escapeHtml(user.lastLoginAt)}" title="${escapeHtml(new Date(user.lastLoginAt).toLocaleString())}">${timeAgo(user.lastLoginAt)}</time>` : '<span class="small">Never</span>'}</td><td><button class="withdrawal-attempts-link" type="button" onclick="openAdminActivity('${user.id}')" title="View withdrawal attempts and account activity"><strong>${attempts.total}</strong>${attempts.blocked ? `<small>${attempts.blocked} blocked</small>` : ""}</button></td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-activity-action" onclick="openAdminActivity('${user.id}')">Activity</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`;
-      })
+      .map(
+        (user) =>
+          `<tr><td><b>${escapeHtml(user.name)}</b><div class="small">@${escapeHtml(user.username)} · ${escapeHtml(user.email)}</div></td><td>${money(portfolioValue(user.assets, livePrices, user.stakes, user.memePaperWallet))}</td><td><span class="status ${user.verified ? "" : "off"}">${user.verified ? "Verified" : "Pending"}</span>${user.accountLocked ? ' <span class="status off">Locked</span>' : ""}</td><td>${escapeHtml(user.createdAt)}</td><td>${user.lastLoginAt ? `<time class="admin-last-login" data-timeago="${escapeHtml(user.lastLoginAt)}" datetime="${escapeHtml(user.lastLoginAt)}" title="${escapeHtml(new Date(user.lastLoginAt).toLocaleString())}">${timeAgo(user.lastLoginAt)}</time>` : '<span class="small">Never</span>'}</td><td><div class="admin-account-actions"><button class="edit" onclick="editUser('${user.id}')">Manage</button><button class="action admin-activity-action" onclick="openAdminActivity('${user.id}')">Activity</button><button class="action admin-trading-action" onclick="openAdminTradingActivity('${user.id}')">Trading activity</button><button class="action award-bonus-action" onclick="openBonusModal('${user.id}')">Award bonus</button><button class="action correct-credit-action" onclick="openCreditCorrection('${user.id}')">Correct credit</button></div></td></tr>`,
+      )
       .join("");
     shell(
-      `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header>${adminSupportInbox(supportConversations)}${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}${recentAccountActivityCard(adminRecentActivity)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Last sign-in</th><th>Withdrawal tries</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`,
+      `<header class="topbar"><div><h1>Admin console</h1><p>Updates are applied only to the account you select.</p></div><div class="profile"><div class="avatar">${initials(me.name)}</div>${me.name}</div></header>${adminSupportInbox(supportConversations)}${pendingDeposits(deposits)}${pendingWithdrawals(withdrawals)}${pendingReferrals(referrals)}${pendingCryptoRelief(reliefRequests)}${recentAccountActivityCard(adminRecentActivity)}<div class="card"><h3>All customer accounts <span class="small">(${customers.length})</span></h3><div style="overflow:auto"><table class="admin-table"><thead><tr><th>User</th><th>Portfolio</th><th>Status</th><th>Joined</th><th>Last sign-in</th><th>Account actions</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small">No customer accounts yet.</td></tr>'}</tbody></table></div></div>`,
       "admin",
     );
     startTimeRefresh();
@@ -6418,6 +6414,7 @@ function pendingDeposits(deposits) {
   return `<div class="card" style="margin-bottom:18px"><h3>Pending deposit requests <span class="small">(${pending.length})</span></h3>${pending.map((item) => `<div class="tx"><div class="tx-left"><span class="token ${meta[item.symbol][2]}">${meta[item.symbol][0]}</span><div><b>${item.user.name}</b><div class="small">${item.user.email} · ${item.symbol} ${item.amount}</div></div></div><div class="actions" style="margin:0"><button class="action" onclick="processDeposit('${item.id}','approve')">Approve</button><button class="action secondary" onclick="processDeposit('${item.id}','cancel')">Cancel</button></div></div>`).join("")}</div>`;
 }
 async function processDeposit(id, action) {
+  if (action === "cancel") return openCancelRequestModal("deposit", id);
   const buttons = [...document.querySelectorAll(`button[onclick*="processDeposit('${id}'"]`)];
   if (buttons.some((button) => button.disabled)) return;
   buttons.forEach((button) => {
@@ -6470,6 +6467,7 @@ function escapeHtml(value) {
   );
 }
 async function processWithdrawal(id, action) {
+  if (action === "cancel") return openCancelRequestModal("withdrawal", id);
   try {
     await api(`/api/admin/withdrawals/${id}`, {
       method: "PATCH",
@@ -6477,6 +6475,48 @@ async function processWithdrawal(id, action) {
     });
     admin();
   } catch (error) {
+    showNotice(error.message);
+  }
+}
+function openCancelRequestModal(type, id) {
+  const fnName = type === "deposit" ? "processDeposit" : "processWithdrawal";
+  const row = document.querySelector(
+    `button[onclick*="${fnName}('${id}'"]`,
+  )?.closest(".tx");
+  const summary =
+    row?.querySelector(".tx-left b")?.textContent?.trim() ||
+    (type === "deposit" ? "Deposit request" : "Send request");
+  document.getElementById("cancelRequestModal")?.remove();
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `<div class="modal-bg" id="cancelRequestModal"><div class="modal admin-bonus-modal admin-cancel-modal" role="dialog" aria-modal="true" aria-labelledby="cancelRequestTitle" data-request-type="${type}" data-request-id="${escapeHtml(id)}"><div class="modal-head"><h2 id="cancelRequestTitle">Cancel request</h2><button class="close" type="button" onclick="document.getElementById('cancelRequestModal')?.remove()" aria-label="Close">×</button></div><p class="small bonus-recipient">For <strong>${escapeHtml(summary)}</strong></p><label class="field" for="cancelStatusTag">STATUS TAG SHOWN TO USER</label><input class="input" id="cancelStatusTag" maxlength="40" value="Cancelled" placeholder="Cancelled"><div class="small field-help">Defaults to "Cancelled". Edit this to show a different tag on the customer's transaction.</div><label class="field" for="cancelReason">REASON <span class="small">(optional)</span></label><textarea class="input" id="cancelReason" maxlength="250" placeholder="Explain why this request is being cancelled"></textarea><div class="small field-help">The reason is saved in the customer's transaction history${type === "withdrawal" ? " and recent account activity" : ""}.</div><div class="confirm-actions"><button class="action secondary" type="button" onclick="document.getElementById('cancelRequestModal')?.remove()">Keep request</button><button class="danger" id="confirmCancelRequest" type="button" onclick="submitCancelRequest()">Cancel request</button></div></div></div>`,
+  );
+  document.getElementById("cancelStatusTag")?.focus();
+}
+async function submitCancelRequest() {
+  const modal = document.getElementById("cancelRequestModal");
+  const button = document.getElementById("confirmCancelRequest");
+  if (!modal || button?.disabled) return;
+  const type = modal.dataset.requestType;
+  const id = modal.dataset.requestId;
+  const cancelLabel = modal.querySelector("#cancelStatusTag")?.value.trim() || "Cancelled";
+  const reason = modal.querySelector("#cancelReason")?.value.trim() || "";
+  if (cancelLabel.length > 40)
+    return showNotice("Cancellation tag must be 40 characters or fewer.");
+  if (reason.length > 250)
+    return showNotice("Cancellation reason must be 250 characters or fewer.");
+  button.disabled = true;
+  button.textContent = "Cancelling…";
+  try {
+    await api(`/api/admin/${type === "deposit" ? "deposits" : "withdrawals"}/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "cancel", cancelLabel, reason }),
+    });
+    modal.remove();
+    admin();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = "Cancel request";
     showNotice(error.message);
   }
 }

@@ -3064,6 +3064,29 @@ app.get("/api/admin/withdrawals", requireAdmin, async (req, res) => {
     })),
   );
 });
+const DEFAULT_CANCEL_LABEL = "Cancelled";
+const parseCancellation = (body) => {
+  const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+  const rawLabel =
+    typeof body?.cancelLabel === "string" ? body.cancelLabel.trim() : "";
+  const cancelLabel = rawLabel || DEFAULT_CANCEL_LABEL;
+  if (reason.length > 250)
+    return { error: "Cancellation reason must be 250 characters or fewer." };
+  if (cancelLabel.length > 40)
+    return { error: "Cancellation tag must be 40 characters or fewer." };
+  return { reason, cancelLabel };
+};
+const cancelledTransactionFields = (prefix, details) => ({
+  title:
+    details.cancelLabel === DEFAULT_CANCEL_LABEL
+      ? `${prefix} cancelled`
+      : `${prefix} ${details.cancelLabel}`,
+  subtitle: `${details.cancelLabel}${details.reason ? ` · ${details.reason}` : ""}`,
+  cancelLabel: details.cancelLabel,
+  cancelReason: details.reason,
+  status: "cancelled",
+  createdAt: new Date().toISOString(),
+});
 app.patch("/api/admin/deposits/:id", requireAdmin, async (req, res) => {
   const { action } = req.body,
     data = await read(),
@@ -3084,6 +3107,8 @@ app.patch("/api/admin/deposits/:id", requireAdmin, async (req, res) => {
       .json({ error: "This deposit request has already been processed." });
   if (!["approve", "cancel"].includes(action))
     return res.status(400).json({ error: "Choose approve or cancel." });
+  const details = action === "cancel" ? parseCancellation(req.body) : null;
+  if (details?.error) return res.status(400).json({ error: details.error });
   const user = data.users.find((item) => item.id === request.userId);
   if (!user)
     return res
@@ -3108,14 +3133,12 @@ app.patch("/api/admin/deposits/:id", requireAdmin, async (req, res) => {
         status: "completed",
         createdAt: new Date().toISOString(),
       });
-  } else
+  } else {
+    request.cancelLabel = details.cancelLabel;
+    request.cancelReason = details.reason;
     transaction &&
-      Object.assign(transaction, {
-        title: "Deposit cancelled",
-        subtitle: "Cancelled",
-        status: "cancelled",
-        createdAt: new Date().toISOString(),
-      });
+      Object.assign(transaction, cancelledTransactionFields("Deposit", details));
+  }
   await write(data);
   res.json({ request, user: publicUser(user) });
 });
@@ -3131,6 +3154,8 @@ app.patch("/api/admin/withdrawals/:id", requireAdmin, async (req, res) => {
       .json({ error: "This send request has already been processed." });
   if (!["approve", "cancel"].includes(action))
     return res.status(400).json({ error: "Choose approve or cancel." });
+  const details = action === "cancel" ? parseCancellation(req.body) : null;
+  if (details?.error) return res.status(400).json({ error: details.error });
   const user = data.users.find((item) => item.id === request.userId),
     asset = user.assets.find((item) => item.symbol === request.symbol),
     transaction = user.transactions.find(
@@ -3159,26 +3184,27 @@ app.patch("/api/admin/withdrawals/:id", requireAdmin, async (req, res) => {
       status: "completed",
       createdAt: new Date().toISOString(),
     });
-  } else
-    Object.assign(transaction, {
-      title: "Send cancelled",
-      subtitle: "Cancelled",
-      status: "cancelled",
-      createdAt: new Date().toISOString(),
-    });
+  } else {
+    request.cancelLabel = details.cancelLabel;
+    request.cancelReason = details.reason;
+    Object.assign(transaction, cancelledTransactionFields("Send", details));
+  }
   recordActivity(data, {
     userId: user.id,
     actor: "admin",
     type: "withdrawal_review",
     title:
       action === "approve" ? "Send request approved" : "Send request cancelled",
-    detail: `${request.symbol} ${request.amount} · ${request.destinationType === "bank" ? "Bank transfer" : "Crypto address"}`,
+    detail: `${request.symbol} ${request.amount} · ${request.destinationType === "bank" ? "Bank transfer" : "Crypto address"}${action === "cancel" ? ` · ${details.cancelLabel}${details.reason ? `: ${details.reason}` : ""}` : ""}`,
     meta: {
       requestId: request.id,
       symbol: request.symbol,
       amount: request.amount,
       action,
       adminId: req.userId,
+      ...(action === "cancel"
+        ? { cancelLabel: details.cancelLabel, cancelReason: details.reason }
+        : {}),
     },
   });
   await write(data);
