@@ -936,6 +936,40 @@ nav {
   font-size: 10px;
   font-weight: 700;
 }
+.status.cancel-tag,
+.tx .amount .status.cancel-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid #6e3c48;
+  border-radius: 999px;
+  background: #3a222b;
+  color: #ffb3ac;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.status.cancel-tag::before {
+  content: "";
+  flex: 0 0 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ff8d88;
+}
+@media (max-width: 520px) {
+  .tx .amount .status.cancel-tag {
+    padding: 3px 8px;
+    gap: 5px;
+    font-size: 9px;
+    border-radius: 8px;
+  }
+}
 .edit {
   background: #292442;
   color: #c7bcff;

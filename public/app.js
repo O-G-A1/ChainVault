@@ -4435,7 +4435,7 @@ function transactionRows(all = false) {
             : tx.status === "pending"
               ? '<span class="status off">Pending</span>'
               : tx.status === "cancelled"
-                ? `<span class="status off">${escapeHtml(tx.cancelLabel || "Cancelled")}</span>`
+                ? `<span class="status cancel-tag">${escapeHtml(tx.cancelLabel || "Cancelled")}</span>`
                 : "";
 
         const when = tx.createdAt
