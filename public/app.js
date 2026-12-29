@@ -6489,16 +6489,16 @@ function openCancelRequestModal(type, id) {
   document.getElementById("cancelRequestModal")?.remove();
   document.body.insertAdjacentHTML(
     "beforeend",
-    `<div class="modal-bg" id="cancelRequestModal" data-request-type="${type}" data-request-id="${escapeHtml(id)}"><div class="modal admin-bonus-modal admin-cancel-modal" role="dialog" aria-modal="true" aria-labelledby="cancelRequestTitle"><div class="modal-head"><h2 id="cancelRequestTitle">Cancel request</h2><button class="close" type="button" onclick="document.getElementById('cancelRequestModal')?.remove()" aria-label="Close">×</button></div><p class="small bonus-recipient">For <strong>${escapeHtml(summary)}</strong></p><label class="field" for="cancelStatusTag">STATUS TAG SHOWN TO USER</label><input class="input" id="cancelStatusTag" maxlength="40" value="Cancelled" placeholder="Cancelled"><div class="small field-help">Defaults to "Cancelled". Edit this to show a different tag on the customer's transaction.</div><label class="field" for="cancelReason">REASON <span class="small">(optional)</span></label><textarea class="input" id="cancelReason" maxlength="250" placeholder="Explain why this request is being cancelled"></textarea><div class="small field-help">The reason is saved in the customer's transaction history${type === "withdrawal" ? " and recent account activity" : ""}.</div><div class="confirm-actions"><button class="action secondary" type="button" onclick="document.getElementById('cancelRequestModal')?.remove()">Keep request</button><button class="danger" id="confirmCancelRequest" type="button" onclick="submitCancelRequest()">Cancel request</button></div></div></div>`,
+    `<div class="modal-bg" id="cancelRequestModal" data-request-type="${type}" data-request-id="${escapeHtml(id)}"><div class="modal admin-bonus-modal admin-cancel-modal" role="dialog" aria-modal="true" aria-labelledby="cancelRequestTitle"><div class="modal-head"><h2 id="cancelRequestTitle">Cancel request</h2><button class="close" type="button" onclick="document.getElementById('cancelRequestModal')?.remove()" aria-label="Close">×</button></div><p class="small bonus-recipient">For <strong>${escapeHtml(summary)}</strong></p><label class="field" for="cancelStatusTag">STATUS TAG SHOWN TO USER</label><input class="input" id="cancelStatusTag" maxlength="40" value="Cancelled" placeholder="Cancelled"><div class="small field-help">Defaults to "Cancelled". Edit this to show a different tag on the customer's transaction.</div><label class="field" for="cancelReason">REASON <span class="small">(optional)</span></label><textarea class="input" id="cancelReason" maxlength="250" placeholder="Explain why this request is being cancelled"></textarea><div class="small field-help">The reason is saved in the customer's transaction history${type === "withdrawal" ? " and recent account activity" : ""}.</div><div class="confirm-actions"><button class="action secondary" type="button" onclick="document.getElementById('cancelRequestModal')?.remove()">Keep request</button><button class="danger" id="confirmCancelRequest" type="button" onclick="submitCancelRequest('${type}','${escapeHtml(id)}')">Cancel request</button></div></div></div>`,
   );
   document.getElementById("cancelStatusTag")?.focus();
 }
-async function submitCancelRequest() {
+async function submitCancelRequest(type, id) {
   const modal = document.getElementById("cancelRequestModal");
   const button = document.getElementById("confirmCancelRequest");
   if (!modal || button?.disabled) return;
-  const type = modal.dataset.requestType;
-  const id = modal.dataset.requestId;
+  type ||= modal.dataset.requestType;
+  id ||= modal.dataset.requestId;
   const cancelLabel = modal.querySelector("#cancelStatusTag")?.value.trim() || "Cancelled";
   const reason = modal.querySelector("#cancelReason")?.value.trim() || "";
   if (cancelLabel.length > 40)
