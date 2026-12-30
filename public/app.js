@@ -4267,7 +4267,19 @@ function assetRows() {
       (symbol) => assetsBySymbol.get(symbol) || { symbol, amount: 0 },
     ),
     ...(me.assets || []).filter((asset) => !meta[asset.symbol]),
-  ];
+  ].sort((a, b) => {
+    const aAmount = Number(a.amount) || 0;
+    const bAmount = Number(b.amount) || 0;
+    const aFunded = aAmount > 0 ? 1 : 0;
+    const bFunded = bAmount > 0 ? 1 : 0;
+    if (aFunded !== bFunded) return bFunded - aFunded;
+    const aPrice = livePrices?.[a.symbol]?.usd;
+    const bPrice = livePrices?.[b.symbol]?.usd;
+    const aValue = Number.isFinite(aPrice) ? aAmount * aPrice : aAmount;
+    const bValue = Number.isFinite(bPrice) ? bAmount * bPrice : bAmount;
+    if (aValue !== bValue) return bValue - aValue;
+    return 0;
+  });
   const cryptoRows = orderedAssets
     .map((asset) => {
       const [icon, name, cls] = meta[asset.symbol] || ["•", asset.symbol, ""];
